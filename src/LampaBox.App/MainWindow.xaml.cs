@@ -105,6 +105,8 @@ public partial class MainWindow : Window
 
             core.WebMessageReceived += CoreWebView2_WebMessageReceived;
             core.NewWindowRequested += CoreWebView2_NewWindowRequested;
+            core.NavigationStarting += (_, _) => Dispatcher.InvokeAsync(() => NavigationErrorOverlay.Visibility = Visibility.Collapsed);
+            core.NavigationCompleted += CoreWebView2_NavigationCompleted;
 
             await InjectOrRefreshBridgeScriptAsync();
 
@@ -180,6 +182,38 @@ public partial class MainWindow : Window
         {
             _logger.LogWarning(ex, "Failed to process WebView2 message.");
         }
+    }
+
+    private void CoreWebView2_NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
+    {
+        if (e.IsSuccess || e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled)
+        {
+            NavigationErrorOverlay.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        _logger.LogWarning("Navigation failed for {Url}: {Status}", _settings.LampaUrl, e.WebErrorStatus);
+        NavigationErrorDetails.Text =
+            $"Текущий адрес: {_settings.LampaUrl}\nКод ошибки: {e.WebErrorStatus}\n\nЕсли провайдер блокирует домен или протокол, переключитесь на рабочее зеркало в 1 клик:";
+        NavigationErrorOverlay.Visibility = Visibility.Visible;
+    }
+
+    private async void SwitchToBylampaButton_Click(object sender, RoutedEventArgs e)
+    {
+        await SwitchMirrorAsync("https://bylampa.online");
+    }
+
+    private async void SwitchToCfLampaButton_Click(object sender, RoutedEventArgs e)
+    {
+        await SwitchMirrorAsync("https://cf.lampa.mx");
+    }
+
+    private async Task SwitchMirrorAsync(string url)
+    {
+        _settings.LampaUrl = url;
+        await _settingsStore.SaveAsync(_settings);
+        NavigationErrorOverlay.Visibility = Visibility.Collapsed;
+        LampaWebView.CoreWebView2?.Navigate(_settings.LampaUrl);
     }
 
     private void CoreWebView2_NewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)

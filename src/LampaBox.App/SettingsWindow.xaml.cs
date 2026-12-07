@@ -61,6 +61,14 @@ public partial class SettingsWindow : Window
         UpdateCustomPathEnabledState();
     }
 
+    private void MirrorPreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button btn && btn.Tag is string url)
+        {
+            LampaUrlBox.Text = url;
+        }
+    }
+
     private void PlayerModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         UpdateCustomPathEnabledState();
@@ -157,7 +165,8 @@ public partial class SettingsWindow : Window
 
         UpdatedSettings = new AppSettings
         {
-            LampaUrl = string.IsNullOrWhiteSpace(LampaUrlBox.Text) ? "https://lampa.mx" : LampaUrlBox.Text.Trim(),
+            ConfigVersion = AppSettings.CurrentConfigVersion,
+            LampaUrl = string.IsNullOrWhiteSpace(LampaUrlBox.Text) ? AppSettings.DefaultLampaUrl : LampaUrlBox.Text.Trim(),
             AutoConfigureLampa = AutoConfigureLampaCheck.IsChecked == true,
             StartFullscreen = StartFullscreenCheck.IsChecked == true,
             MinimizeToTrayOnClose = MinimizeToTrayCheck.IsChecked == true,
@@ -187,6 +196,7 @@ public partial class SettingsWindow : Window
 
     private static AppSettings Clone(AppSettings s) => new()
     {
+        ConfigVersion = s.ConfigVersion,
         LampaUrl = s.LampaUrl,
         AutoStartTorrServer = s.AutoStartTorrServer,
         TorrServerPort = s.TorrServerPort,

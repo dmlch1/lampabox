@@ -16,10 +16,24 @@ public sealed class JsonSettingsStoreTests : IDisposable
 
         var settings = store.Load();
 
-        Assert.Equal("https://lampa.mx", settings.LampaUrl);
+        Assert.Equal("https://bylampa.online", settings.LampaUrl);
         Assert.Equal(8090, settings.TorrServerPort);
         Assert.True(settings.AutoStartTorrServer);
         Assert.Equal("https://jacred.xyz", settings.ParserUrl);
+    }
+
+    [Fact]
+    public void Load_MigratesV1DefaultLampaMxToBylampa()
+    {
+        var paths = new AppPaths(_tempRoot);
+        paths.EnsureDirectoriesExist();
+        File.WriteAllText(paths.SettingsFilePath, """{"LampaUrl":"https://lampa.mx"}""");
+
+        var store = new JsonSettingsStore(paths, NullLogger<JsonSettingsStore>.Instance);
+        var loaded = store.Load();
+
+        Assert.Equal("https://bylampa.online", loaded.LampaUrl);
+        Assert.Equal(AppSettings.CurrentConfigVersion, loaded.ConfigVersion);
     }
 
     [Fact]
@@ -38,7 +52,7 @@ public sealed class JsonSettingsStoreTests : IDisposable
         await store.SaveAsync(input);
         var loaded = store.Load();
 
-        Assert.Equal("https://lampa.mx", loaded.LampaUrl);
+        Assert.Equal("https://bylampa.online", loaded.LampaUrl);
         Assert.Equal(8090, loaded.TorrServerPort);
         Assert.Equal(128, loaded.RamCacheMb);
         Assert.Equal("https://jac.red", loaded.ParserUrl);
@@ -55,7 +69,7 @@ public sealed class JsonSettingsStoreTests : IDisposable
         var store = new JsonSettingsStore(paths, NullLogger<JsonSettingsStore>.Instance);
         var loaded = store.Load();
 
-        Assert.Equal("https://lampa.mx", loaded.LampaUrl);
+        Assert.Equal("https://bylampa.online", loaded.LampaUrl);
     }
 
     public void Dispose()

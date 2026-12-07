@@ -45,7 +45,8 @@ public sealed class JsonSettingsStore : ISettingsStore
         {
             var json = File.ReadAllText(_paths.SettingsFilePath);
             var loaded = JsonSerializer.Deserialize<AppSettings>(json, SerializerOptions);
-            return Normalize(loaded ?? new AppSettings());
+            var normalized = Normalize(loaded ?? new AppSettings());
+            return normalized;
         }
         catch (Exception ex)
         {
@@ -77,11 +78,20 @@ public sealed class JsonSettingsStore : ISettingsStore
 
     private static AppSettings Normalize(AppSettings settings)
     {
+        if (settings.ConfigVersion < AppSettings.CurrentConfigVersion &&
+            (string.IsNullOrWhiteSpace(settings.LampaUrl) ||
+             settings.LampaUrl.Trim().TrimEnd('/').Equals("https://lampa.mx", StringComparison.OrdinalIgnoreCase) ||
+             settings.LampaUrl.Trim().TrimEnd('/').Equals("http://lampa.mx", StringComparison.OrdinalIgnoreCase)))
+        {
+            settings.LampaUrl = AppSettings.DefaultLampaUrl;
+        }
+        settings.ConfigVersion = AppSettings.CurrentConfigVersion;
+
         if (string.IsNullOrWhiteSpace(settings.LampaUrl) ||
             !Uri.TryCreate(settings.LampaUrl.Trim(), UriKind.Absolute, out var lampaUri) ||
             (lampaUri.Scheme != Uri.UriSchemeHttp && lampaUri.Scheme != Uri.UriSchemeHttps))
         {
-            settings.LampaUrl = "https://lampa.mx";
+            settings.LampaUrl = AppSettings.DefaultLampaUrl;
         }
         else
         {

@@ -26,7 +26,11 @@ public enum PlayerMode
 /// </summary>
 public sealed class AppSettings
 {
-    public string LampaUrl { get; set; } = "https://lampa.mx";
+    public const string DefaultLampaUrl = "https://bylampa.online";
+    public const int CurrentConfigVersion = 2;
+
+    public int ConfigVersion { get; set; } = CurrentConfigVersion;
+    public string LampaUrl { get; set; } = DefaultLampaUrl;
 
     public bool AutoStartTorrServer { get; set; } = true;
     public int TorrServerPort { get; set; } = 8090;

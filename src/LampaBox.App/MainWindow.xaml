@@ -175,6 +175,42 @@
             <wv2:WebView2 x:Name="LampaWebView"
                           DefaultBackgroundColor="#0B0D12" />
 
+            <!-- Navigation / SSL / Network Error Overlay -->
+            <Border x:Name="NavigationErrorOverlay"
+                    Visibility="Collapsed"
+                    Background="{StaticResource BgPrimary}"
+                    Padding="32">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="560">
+                    <TextBlock Text="Не удалось открыть выбранный домен Lampa"
+                               FontSize="18"
+                               FontWeight="Bold"
+                               Margin="0,0,0,10" />
+                    <TextBlock x:Name="NavigationErrorDetails"
+                               TextWrapping="Wrap"
+                               Foreground="{StaticResource TextSecondary}"
+                               FontSize="13"
+                               Margin="0,0,0,18" />
+                    <WrapPanel Orientation="Horizontal">
+                        <Button Content="Открыть bylampa.online"
+                                Click="SwitchToBylampaButton_Click"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Margin="0,0,8,8" />
+                        <Button Content="Открыть cf.lampa.mx"
+                                Click="SwitchToCfLampaButton_Click"
+                                Style="{StaticResource ToolbarButtonStyle}"
+                                Margin="0,0,8,8" />
+                        <Button Content="Повторить"
+                                Click="ReloadButton_Click"
+                                Style="{StaticResource ToolbarButtonStyle}"
+                                Margin="0,0,8,8" />
+                        <Button Content="Настройки"
+                                Click="SettingsButton_Click"
+                                Style="{StaticResource ToolbarButtonStyle}"
+                                Margin="0,0,0,8" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
             <!-- WebView2 Initialization Error Overlay -->
             <Border x:Name="WebViewErrorOverlay"
                     Visibility="Collapsed"
