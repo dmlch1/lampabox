@@ -29,8 +29,10 @@ public sealed class AppSettings
     public const string DefaultLampaUrl = "https://bylampa.online";
     public const int CurrentConfigVersion = 2;
 
-    public int ConfigVersion { get; set; } = CurrentConfigVersion;
+    public int ConfigVersion { get; set; }
     public string LampaUrl { get; set; } = DefaultLampaUrl;
+
+    public static AppSettings CreateDefault() => new() { ConfigVersion = CurrentConfigVersion };
 
     public bool AutoStartTorrServer { get; set; } = true;
     public int TorrServerPort { get; set; } = 8090;

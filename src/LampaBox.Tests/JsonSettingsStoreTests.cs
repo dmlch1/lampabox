@@ -37,6 +37,21 @@ public sealed class JsonSettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Load_PreservesExplicitLampaMxWhenConfigVersionIsCurrent()
+    {
+        var store = new JsonSettingsStore(new AppPaths(_tempRoot), NullLogger<JsonSettingsStore>.Instance);
+        await store.SaveAsync(new AppSettings
+        {
+            ConfigVersion = AppSettings.CurrentConfigVersion,
+            LampaUrl = "https://lampa.mx"
+        });
+
+        var loaded = store.Load();
+
+        Assert.Equal("https://lampa.mx", loaded.LampaUrl);
+    }
+
+    [Fact]
     public async Task SaveAndLoad_NormalizesInvalidValues()
     {
         var store = new JsonSettingsStore(new AppPaths(_tempRoot), NullLogger<JsonSettingsStore>.Instance);

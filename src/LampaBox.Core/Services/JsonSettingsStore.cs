@@ -38,20 +38,19 @@ public sealed class JsonSettingsStore : ISettingsStore
 
         if (!File.Exists(_paths.SettingsFilePath))
         {
-            return new AppSettings();
+            return AppSettings.CreateDefault();
         }
 
         try
         {
             var json = File.ReadAllText(_paths.SettingsFilePath);
             var loaded = JsonSerializer.Deserialize<AppSettings>(json, SerializerOptions);
-            var normalized = Normalize(loaded ?? new AppSettings());
-            return normalized;
+            return Normalize(loaded ?? AppSettings.CreateDefault());
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to read settings from {Path}; falling back to defaults.", _paths.SettingsFilePath);
-            return new AppSettings();
+            return AppSettings.CreateDefault();
         }
     }
 
