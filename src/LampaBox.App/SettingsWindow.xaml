@@ -138,9 +138,11 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBox x:Name="CustomPlayerPathBox" Grid.Column="0" Margin="0,0,6,0" />
-                            <Button Grid.Column="1" Content="Выбрать .exe" Click="BrowsePlayer_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                            <Button Grid.Column="1" Content="Выбрать .exe" Click="BrowsePlayer_Click" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,6,0" />
+                            <Button x:Name="DownloadPlayerBtn" Grid.Column="2" Content="Скачать mpv.net" Click="DownloadPlayer_Click" Style="{StaticResource ToolbarButtonStyle}" />
                         </Grid>
 
                         <CheckBox x:Name="FullscreenPlayerCheck" Content="Открывать внешний плеер сразу на весь экран" />

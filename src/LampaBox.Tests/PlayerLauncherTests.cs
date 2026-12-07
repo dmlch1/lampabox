@@ -29,11 +29,26 @@ public sealed class PlayerLauncherTests
         var args = PlayerLauncher.BuildPlayerArguments(player, req, uri, fullscreen: true, ipcPipeName: "test-pipe");
 
         Assert.Contains("--fullscreen", args);
+        Assert.Contains("--force-window=immediate", args);
         Assert.Contains("--hwdec=auto-safe", args);
         Assert.Contains("--start=125", args);
         Assert.Contains(@"--input-ipc-server=\\.\pipe\test-pipe", args);
         Assert.Contains("--force-media-title=Dune--evil", args);
         Assert.Equal(req.Url, args[^1]);
+    }
+
+    [Fact]
+    public void BuildPlayerArguments_ForMpvNet_OmitsForceWindowSwitch()
+    {
+        var player = new DetectedPlayer("mpv.net", @"C:\mpv\mpvnet.exe", true);
+        var req = new PlayMediaRequest("http://127.0.0.1:8090/stream/film.mkv", "Interstellar");
+        var uri = new Uri(req.Url);
+
+        var args = PlayerLauncher.BuildPlayerArguments(player, req, uri, fullscreen: true, ipcPipeName: "net-pipe");
+
+        Assert.DoesNotContain("--force-window=immediate", args);
+        Assert.Contains("--fullscreen", args);
+        Assert.Contains(@"--input-ipc-server=\\.\pipe\net-pipe", args);
     }
 
     [Fact]

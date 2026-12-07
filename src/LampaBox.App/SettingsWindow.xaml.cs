@@ -152,6 +152,35 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private async void DownloadPlayer_Click(object sender, RoutedEventArgs e)
+    {
+        DownloadPlayerBtn.IsEnabled = false;
+        DownloadPlayerBtn.Content = "Загрузка...";
+        try
+        {
+            var path = await _installer.InstallLatestMpvNetAsync();
+            DetectedPlayersText.Text = "Плеер установлен: " + path;
+            System.Windows.MessageBox.Show(
+                $"Плеер mpv.net успешно установлен:\n{path}",
+                "LampaBox",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(
+                $"Ошибка скачивания mpv.net:\n{ex.Message}",
+                "LampaBox",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+        finally
+        {
+            DownloadPlayerBtn.Content = "Скачать mpv.net";
+            DownloadPlayerBtn.IsEnabled = true;
+        }
+    }
+
     private void Save_Click(object sender, RoutedEventArgs e)
     {
         if (!int.TryParse(TorrServerPortBox.Text.Trim(), out var port) || port is < 1024 or > 65535)

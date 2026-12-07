@@ -29,6 +29,23 @@ public sealed class GitHubReleaseInstallerTests
     }
 
     [Fact]
+    public void SelectMpvNetPortableAsset_SelectsMatchingArchitectureZip()
+    {
+        var assets = new[]
+        {
+            new GitHubAsset("mpv.net-v7.1.2.0-setup-x64.exe", "https://example.com/setup.exe", 38000000),
+            new GitHubAsset("mpv.net-v7.1.2.0-portable-x64.zip", "https://example.com/x64.zip", 114000000),
+            new GitHubAsset("mpv.net-v7.1.2.0-portable-ARM64.zip", "https://example.com/arm64.zip", 104000000)
+        };
+
+        var x64 = GitHubReleaseInstaller.SelectMpvNetPortableAsset(assets, Architecture.X64);
+        var arm64 = GitHubReleaseInstaller.SelectMpvNetPortableAsset(assets, Architecture.Arm64);
+
+        Assert.Equal("mpv.net-v7.1.2.0-portable-x64.zip", x64?.Name);
+        Assert.Equal("mpv.net-v7.1.2.0-portable-ARM64.zip", arm64?.Name);
+    }
+
+    [Fact]
     public void ParseAssets_ExtractsValidAssetsFromGitHubJson()
     {
         const string json = """

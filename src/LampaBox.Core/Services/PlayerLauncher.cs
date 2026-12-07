@@ -61,6 +61,10 @@ public sealed class PlayerLauncher
 
     public IReadOnlyList<DetectedPlayer> DiscoverInstalledPlayers()
     {
+        var winGetLinks = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Microsoft", "WinGet", "Links");
+
         var candidates = new (string Name, bool MpvCompatible, string[] FileNames, string[] ExtraDirs)[]
         {
             ("mpv", true, new[] { "mpv.exe" }, new[]
@@ -68,12 +72,15 @@ public sealed class PlayerLauncher
                 Path.Combine(_paths.BinDirectory, "mpv"),
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "mpv"),
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "scoop", "apps", "mpv", "current"),
+                winGetLinks,
                 @"C:\Program Files\mpv",
                 @"C:\mpv"
             }),
             ("mpv.net", true, new[] { "mpvnet.exe" }, new[]
             {
+                Path.Combine(_paths.BinDirectory, "mpv"),
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "mpv.net"),
+                winGetLinks,
                 @"C:\Program Files\mpv.net"
             }),
             ("PotPlayer", false, new[] { "PotPlayerMini64.exe", "PotPlayerMini.exe" }, new[]
@@ -100,7 +107,11 @@ public sealed class PlayerLauncher
         };
 
         var found = new List<DetectedPlayer>();
-        var pathDirs = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
+        var rawPath = string.Join(
+            Path.PathSeparator,
+            Environment.GetEnvironmentVariable("PATH") ?? string.Empty,
+            OperatingSystem.IsWindows() ? Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.User) ?? string.Empty : string.Empty);
+        var pathDirs = rawPath
             .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
         foreach (var candidate in candidates)
@@ -147,7 +158,13 @@ public sealed class PlayerLauncher
 
         if (player.IsMpvCompatible)
         {
-            args.Add("--force-window=immediate");
+            var isPlainMpv = Path.GetFileName(player.ExecutablePath)
+                .Equals("mpv.exe", StringComparison.OrdinalIgnoreCase);
+
+            if (isPlainMpv)
+            {
+                args.Add("--force-window=immediate");
+            }
             args.Add("--hwdec=auto-safe");
             if (fullscreen)
             {
@@ -219,8 +236,8 @@ public sealed class PlayerLauncher
             return Task.FromResult(false);
         }
 
-        var isMpvExe = Path.GetFileName(player.ExecutablePath).Equals("mpv.exe", StringComparison.OrdinalIgnoreCase);
-        var pipeName = isMpvExe ? $"lampabox-mpv-{Guid.NewGuid():N}" : null;
+        var isMpvCompatibleExe = player.IsMpvCompatible;
+        var pipeName = isMpvCompatibleExe ? $"lampabox-mpv-{Guid.NewGuid():N}" : null;
 
         var startInfo = new ProcessStartInfo
         {

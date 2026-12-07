@@ -243,7 +243,7 @@ public partial class MainWindow : Window
                     {
                         _logger.LogWarning("External player failed to launch; falling back to Lampa web player.");
                         await LampaWebView.CoreWebView2.ExecuteScriptAsync(
-                            "if (window.__lampaBoxSetIntercept) window.__lampaBoxSetIntercept(false);");
+                            "if (window.__lampaBoxFallbackPlay) window.__lampaBoxFallbackPlay();");
                     }
                 }
             }
@@ -270,12 +270,22 @@ public partial class MainWindow : Window
                 headers.Add(new KeyValuePair<string, string>(header.Key, header.Value));
             }
 
+            System.IO.MemoryStream? bufferedBody = null;
+            if (args.Request.Content is { } reqContent)
+            {
+                bufferedBody = new System.IO.MemoryStream();
+                reqContent.CopyTo(bufferedBody);
+                bufferedBody.Position = 0;
+            }
+
             var proxied = await _bridgeProxy.ForwardAsync(
                 args.Request.Method,
                 args.Request.Uri,
                 headers,
-                args.Request.Content,
+                bufferedBody,
                 _settings);
+
+            bufferedBody?.Dispose();
 
             if (proxied is not null && LampaWebView.CoreWebView2 is not null)
             {
@@ -412,8 +422,8 @@ public partial class MainWindow : Window
 
         if (missingTorrServer && missingPlayer)
         {
-            SetupBannerTitle.Text = "Осталось установить TorrServer и внешний плеер MPV";
-            SetupBannerSubtitle.Text = "Нажмите «Скачать TorrServer» (официальный релиз GitHub) и при желании установите MPV через winget.";
+            SetupBannerTitle.Text = "Осталось установить TorrServer и внешний плеер mpv.net";
+            SetupBannerSubtitle.Text = "Нажмите «Скачать TorrServer» и «Скачать плеер (mpv.net)» — всё установится автоматически в папку приложения.";
         }
         else if (missingTorrServer)
         {
@@ -423,7 +433,7 @@ public partial class MainWindow : Window
         else
         {
             SetupBannerTitle.Text = "Внешний плеер не найден — сейчас используется веб-плеер браузера";
-            SetupBannerSubtitle.Text = "Установите MPV (через winget) или выберите другой плеер в настройках для поддержки 4K HDR, MKV и DTS.";
+            SetupBannerSubtitle.Text = "Нажмите «Скачать плеер (mpv.net)» (поддержка 4K HDR, MKV и любых аудиодорожек) или выберите свой плеер в Настройках.";
         }
     }
 
@@ -494,38 +504,38 @@ public partial class MainWindow : Window
     private async void InstallMpvButton_Click(object sender, RoutedEventArgs e)
     {
         InstallMpvButton.IsEnabled = false;
-        SetupBannerSubtitle.Text = "Запуск установки MPV через winget...";
+        SetupProgressBar.Visibility = Visibility.Visible;
+        SetupProgressBar.IsIndeterminate = true;
+
+        var progress = new Progress<DownloadProgress>(p =>
+        {
+            SetupBannerSubtitle.Text = p.Stage;
+            if (p.Percentage is { } pct)
+            {
+                SetupProgressBar.IsIndeterminate = false;
+                SetupProgressBar.Value = pct;
+            }
+        });
 
         try
         {
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = "winget",
-                Arguments = "install --id mpv-player.mpv-CI.MSVC -e --accept-source-agreements --accept-package-arguments",
-                UseShellExecute = true
-            };
-
-            using var proc = Process.Start(startInfo);
-            if (proc is not null)
-            {
-                await proc.WaitForExitAsync();
-            }
-
+            await _installer.InstallLatestMpvNetAsync(progress);
             await InjectOrRefreshBridgeScriptAsync();
-            UpdateSetupBanner();
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "winget MPV installation failed.");
+            _logger.LogWarning(ex, "mpv.net auto-install failed.");
             System.Windows.MessageBox.Show(
-                "Не удалось запустить winget. Вы можете установить MPV, PotPlayer, MPC-HC или VLC вручную и выбрать его в Настройках.",
+                $"Не удалось скачать плеер mpv.net:\n{ex.Message}\n\nВы можете выбрать любой установленный плеер (VLC, PotPlayer, MPC-HC) в Настройках.",
                 "LampaBox",
                 MessageBoxButton.OK,
-                MessageBoxImage.Information);
+                MessageBoxImage.Warning);
         }
         finally
         {
+            SetupProgressBar.Visibility = Visibility.Collapsed;
             InstallMpvButton.IsEnabled = true;
+            UpdateSetupBanner();
         }
     }
 

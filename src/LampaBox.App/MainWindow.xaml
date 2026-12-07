@@ -159,7 +159,7 @@
                             Style="{StaticResource PrimaryButtonStyle}"
                             Margin="0,0,8,0" />
                     <Button x:Name="InstallMpvButton"
-                            Content="Установить MPV (winget)"
+                            Content="Скачать плеер (mpv.net)"
                             Click="InstallMpvButton_Click"
                             Style="{StaticResource ToolbarButtonStyle}"
                             Visibility="Collapsed"

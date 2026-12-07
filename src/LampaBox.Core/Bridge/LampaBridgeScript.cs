@@ -74,6 +74,7 @@ public static class LampaBridgeScript
                 applyLampaStorage();
 
                 const originalPlay = window.Lampa.Player.play.bind(window.Lampa.Player);
+                window.__lampaBoxOriginalPlay = originalPlay;
                 window.Lampa.Player.play = function (data) {
                     const shouldIntercept = window.__lampaBoxInterceptPlayer !== undefined
                         ? window.__lampaBoxInterceptPlayer
@@ -89,6 +90,7 @@ public static class LampaBridgeScript
                                 : '';
 
                             window.__lampaBoxActiveTimeline = data.timeline || null;
+                            window.__lampaBoxLastPlayData = data;
 
                             window.chrome.webview.postMessage({
                                 type: 'play',
@@ -104,6 +106,15 @@ public static class LampaBridgeScript
                     }
 
                     return originalPlay(data);
+                };
+
+                window.__lampaBoxFallbackPlay = function () {
+                    window.__lampaBoxInterceptPlayer = false;
+                    if (window.__lampaBoxLastPlayData && window.__lampaBoxOriginalPlay) {
+                        const data = window.__lampaBoxLastPlayData;
+                        window.__lampaBoxLastPlayData = null;
+                        window.__lampaBoxOriginalPlay(data);
+                    }
                 };
 
                 window.Lampa.Player.__lampaBoxHooked = true;
