@@ -78,7 +78,7 @@ public sealed class JsonSettingsStore : ISettingsStore
     private static AppSettings Normalize(AppSettings settings)
     {
         var trimmedLampa = settings.LampaUrl?.Trim().TrimEnd('/') ?? string.Empty;
-        if (settings.ConfigVersion < AppSettings.CurrentConfigVersion &&
+        if (settings.ConfigVersion < 3 &&
             (string.IsNullOrWhiteSpace(trimmedLampa) ||
              trimmedLampa.Equals("https://lampa.mx", StringComparison.OrdinalIgnoreCase) ||
              trimmedLampa.Equals("http://lampa.mx", StringComparison.OrdinalIgnoreCase) ||
@@ -88,7 +88,7 @@ public sealed class JsonSettingsStore : ISettingsStore
         }
 
         var trimmedParser = settings.ParserUrl?.Trim().TrimEnd('/') ?? string.Empty;
-        if (settings.ConfigVersion < AppSettings.CurrentConfigVersion &&
+        if (settings.ConfigVersion < 3 &&
             (string.IsNullOrWhiteSpace(trimmedParser) ||
              trimmedParser.Equals("https://jacred.xyz", StringComparison.OrdinalIgnoreCase) ||
              trimmedParser.Equals("http://jacred.xyz", StringComparison.OrdinalIgnoreCase) ||
@@ -108,6 +108,17 @@ public sealed class JsonSettingsStore : ISettingsStore
         else
         {
             settings.LampaUrl = lampaUri.ToString().TrimEnd('/');
+        }
+
+        if (string.IsNullOrWhiteSpace(settings.RemoteTorrServerUrl) ||
+            !Uri.TryCreate(settings.RemoteTorrServerUrl.Trim(), UriKind.Absolute, out var remoteTsUri) ||
+            (remoteTsUri.Scheme != Uri.UriSchemeHttp && remoteTsUri.Scheme != Uri.UriSchemeHttps))
+        {
+            settings.RemoteTorrServerUrl = "http://192.168.1.50:8090";
+        }
+        else
+        {
+            settings.RemoteTorrServerUrl = remoteTsUri.ToString().TrimEnd('/');
         }
 
         if (settings.TorrServerPort is < 1024 or > 65535)

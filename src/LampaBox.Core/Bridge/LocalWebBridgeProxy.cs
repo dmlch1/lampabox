@@ -40,7 +40,19 @@ public sealed class LocalWebBridgeProxy
                uri.Host.Equals(ParserVirtualHost, StringComparison.OrdinalIgnoreCase);
     }
 
-    public static string RewriteVirtualStreamUrlForPlayer(string url, int torrServerPort)
+    public static string GetEffectiveTorrServerBaseUrl(AppSettings settings)
+    {
+        if (settings.TorrServerMode == TorrServerMode.RemoteUrl &&
+            Uri.TryCreate(settings.RemoteTorrServerUrl, UriKind.Absolute, out var remoteUri) &&
+            (remoteUri.Scheme == Uri.UriSchemeHttp || remoteUri.Scheme == Uri.UriSchemeHttps))
+        {
+            return remoteUri.ToString().TrimEnd('/');
+        }
+
+        return $"http://127.0.0.1:{settings.TorrServerPort}";
+    }
+
+    public static string RewriteVirtualStreamUrlForPlayer(string url, AppSettings settings)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
         {
@@ -49,17 +61,21 @@ public sealed class LocalWebBridgeProxy
 
         if (uri.Host.Equals(TorrServerVirtualHost, StringComparison.OrdinalIgnoreCase))
         {
-            var builder = new UriBuilder(uri)
+            var baseUri = new Uri(GetEffectiveTorrServerBaseUrl(settings));
+            var basePath = baseUri.AbsolutePath.TrimEnd('/');
+            var builder = new UriBuilder(baseUri)
             {
-                Scheme = Uri.UriSchemeHttp,
-                Host = "127.0.0.1",
-                Port = torrServerPort
+                Path = basePath + uri.AbsolutePath,
+                Query = uri.Query.TrimStart('?')
             };
             return builder.Uri.AbsoluteUri;
         }
 
         return url;
     }
+
+    public static string RewriteVirtualStreamUrlForPlayer(string url, int torrServerPort) =>
+        RewriteVirtualStreamUrlForPlayer(url, new AppSettings { TorrServerPort = torrServerPort });
 
     public static Uri? ResolveUpstreamUri(string requestUri, AppSettings settings)
     {
@@ -70,11 +86,16 @@ public sealed class LocalWebBridgeProxy
 
         if (incoming.Host.Equals(TorrServerVirtualHost, StringComparison.OrdinalIgnoreCase))
         {
-            var builder = new UriBuilder(incoming)
+            if (!Uri.TryCreate(GetEffectiveTorrServerBaseUrl(settings), UriKind.Absolute, out var tsBase))
             {
-                Scheme = Uri.UriSchemeHttp,
-                Host = "127.0.0.1",
-                Port = settings.TorrServerPort
+                return null;
+            }
+
+            var basePath = tsBase.AbsolutePath.TrimEnd('/');
+            var builder = new UriBuilder(tsBase)
+            {
+                Path = basePath + incoming.AbsolutePath,
+                Query = incoming.Query.TrimStart('?')
             };
             return builder.Uri;
         }

@@ -62,6 +62,7 @@ public partial class App : System.Windows.Application
         services.AddSingleton(new HttpClient { Timeout = TimeSpan.FromMinutes(10) });
         services.AddSingleton<ISettingsStore, JsonSettingsStore>();
         services.AddSingleton<ITorrServerClient, TorrServerClient>();
+        services.AddSingleton<EndpointHealthChecker>();
         services.AddSingleton<GitHubReleaseInstaller>();
         services.AddSingleton<AppUpdateService>();
         services.AddSingleton<LocalWebBridgeProxy>();
@@ -118,6 +119,7 @@ public partial class App : System.Windows.Application
         {
             _jobObject?.Dispose();
             _singleInstanceMutex?.Dispose();
+            PowerManager.SetKeepAwake(false);
             if (updateService is not null && !string.IsNullOrWhiteSpace(PendingUpdatePath))
             {
                 updateService.TryScheduleSelfUpdate(PendingUpdatePath, PendingUpdateRelaunch);

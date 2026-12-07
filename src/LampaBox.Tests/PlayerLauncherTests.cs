@@ -52,6 +52,32 @@ public sealed class PlayerLauncherTests
     }
 
     [Fact]
+    public void BuildPlayerArguments_WhenEmbeddedWithPlaylist_IncludesWidOscAndPlaylistStart()
+    {
+        var player = new DetectedPlayer("mpv", @"C:\mpv\mpv.exe", true);
+        var req = new PlayMediaRequest(
+            "http://127.0.0.1:8090/stream/ep2.mkv",
+            "Episode 2",
+            PlaylistIndex: 1);
+        var uri = new Uri(req.Url);
+
+        var args = PlayerLauncher.BuildPlayerArguments(
+            player,
+            req,
+            uri,
+            fullscreen: false,
+            ipcPipeName: "embed-pipe",
+            playlistFilePath: @"C:\temp\current-playlist.m3u8",
+            embedWindowHandle: 123456);
+
+        Assert.Contains("--wid=123456", args);
+        Assert.Contains("--osc=yes", args);
+        Assert.Contains("--playlist=C:\\temp\\current-playlist.m3u8", args);
+        Assert.Contains("--playlist-start=1", args);
+        Assert.DoesNotContain("--force-window=immediate", args);
+    }
+
+    [Fact]
     public void BuildPlayerArguments_ForVlc_UsesVlcFlags()
     {
         var player = new DetectedPlayer("VLC", @"C:\Program Files\VideoLAN\VLC\vlc.exe", false);

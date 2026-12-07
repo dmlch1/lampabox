@@ -102,6 +102,24 @@ public sealed class LocalWebBridgeProxyTests
         Assert.Contains("Access-Control-Allow-Credentials: true", res.RawHeaders);
     }
 
+    [Fact]
+    public void ResolveUpstreamUri_UsesRemoteTorrServerUrlWhenConfigured()
+    {
+        var settings = new AppSettings
+        {
+            TorrServerMode = TorrServerMode.RemoteUrl,
+            RemoteTorrServerUrl = "http://192.168.1.50:8090"
+        };
+
+        var uri = LocalWebBridgeProxy.ResolveUpstreamUri("https://torrserver.lampabox.local/torrents", settings);
+        var streamUrl = LocalWebBridgeProxy.RewriteVirtualStreamUrlForPlayer(
+            "https://torrserver.lampabox.local/stream/ep1.mkv?link=123",
+            settings);
+
+        Assert.Equal("http://192.168.1.50:8090/torrents", uri?.AbsoluteUri);
+        Assert.Equal("http://192.168.1.50:8090/stream/ep1.mkv?link=123", streamUrl);
+    }
+
     private sealed class StubHttpMessageHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> fn) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>

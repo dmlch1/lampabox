@@ -21,6 +21,8 @@ public sealed class LampaBridgeScriptTests
 
         Assert.Contains(LocalWebBridgeProxy.TorrServerVirtualOrigin, script);
         Assert.Contains(LocalWebBridgeProxy.ParserVirtualOrigin, script);
+        Assert.Contains("\"forceBridgeSettings\":false", script);
+        Assert.Contains("Lampa.Player.playlist", script);
         Assert.Contains("\"interceptPlayer\":true", script);
         Assert.Contains("window.chrome.webview.postMessage", script);
     }

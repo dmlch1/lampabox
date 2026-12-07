@@ -3,8 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Настройки LampaBox"
         Icon="pack://application:,,,/Assets/app.ico"
-        Width="660"
-        Height="700"
+        Width="680"
+        Height="740"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
         Background="{StaticResource BgPrimary}"
@@ -27,7 +27,7 @@
         <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" Padding="0,0,10,0">
             <StackPanel>
                 <!-- Section: Lampa -->
-                <TextBlock Text="Интерфейс Lampa" FontSize="15" FontWeight="Bold" Margin="0,0,0,8" />
+                <TextBlock Text="Интерфейс Lampa и обновления" FontSize="15" FontWeight="Bold" Margin="0,0,0,8" />
                 <Border Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="10" Padding="16" Margin="0,0,0,16">
                     <StackPanel>
                         <TextBlock Text="Адрес Lampa (рекомендуется https://cf.lampa.mx)" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,6" />
@@ -38,10 +38,13 @@
                             <Button Content="bylampa (HTTP)" Tag="http://bylampa.online" Click="MirrorPreset_Click" Style="{StaticResource ToolbarButtonStyle}" Padding="8,3" Margin="0,0,6,0" />
                             <Button Content="lampa.mx" Tag="https://lampa.mx" Click="MirrorPreset_Click" Style="{StaticResource ToolbarButtonStyle}" Padding="8,3" />
                         </StackPanel>
-                        <CheckBox x:Name="AutoConfigureLampaCheck" Content="Автоматически подставлять TorrServer и Парсер в Lampa" />
+
+                        <CheckBox x:Name="AutoSwitchDeadMirrorCheck" Content="Автоматически переключаться на рабочее зеркало при сбое" />
+                        <CheckBox x:Name="AutoConfigureLampaCheck" Content="Подставлять адреса TorrServer и Парсера, если в Lampa пусто" />
+                        <CheckBox x:Name="ForceBridgeSettingsCheck" Content="Принудительно перезаписывать выбор из Lampa при каждом запуске" />
                         <CheckBox x:Name="AutoCheckUpdatesCheck" Content="Автоматически проверять и скачивать обновления при запуске" />
                         <CheckBox x:Name="StartFullscreenCheck" Content="Запускать окно сразу на весь экран (F11)" />
-                        <CheckBox x:Name="MinimizeToTrayCheck" Content="Сворачивать в трей при закрытии крестиком (оставлять TorrServer в фоне)" />
+                        <CheckBox x:Name="MinimizeToTrayCheck" Content="Сворачивать в трей при закрытии крестиком" />
 
                         <Grid Margin="0,10,0,0">
                             <Grid.ColumnDefinitions>
@@ -67,37 +70,59 @@
                 <TextBlock Text="TorrServer MatriX" FontSize="15" FontWeight="Bold" Margin="0,0,0,8" />
                 <Border Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="10" Padding="16" Margin="0,0,0,16">
                     <StackPanel>
-                        <CheckBox x:Name="AutoStartTorrServerCheck" Content="Автоматически запускать TorrServer в фоне при старте" />
+                        <TextBlock Text="Режим работы TorrServer" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,6" />
+                        <ComboBox x:Name="TorrServerModeCombo"
+                                  SelectionChanged="TorrServerModeCombo_SelectionChanged"
+                                  Margin="0,0,0,10">
+                            <ComboBoxItem Content="Локальный на этом ПК (автозапуск в фоне)" Tag="Local" />
+                            <ComboBoxItem Content="Удалённый по IP в сети (NAS / роутер / ТВ-приставка)" Tag="Remote" />
+                        </ComboBox>
 
-                        <Grid Margin="0,8,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="16" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="Порт TorrServer" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,6" />
-                                <TextBox x:Name="TorrServerPortBox" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="2">
-                                <TextBlock Text="Размер кэша (МБ)" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,6" />
-                                <TextBox x:Name="RamCacheMbBox" />
-                            </StackPanel>
-                        </Grid>
+                        <StackPanel x:Name="RemoteTorrServerPanel" Visibility="Collapsed" Margin="0,0,0,8">
+                            <TextBlock Text="IP / адрес удалённого TorrServer (например http://192.168.1.50:8090)" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,6" />
+                            <TextBox x:Name="RemoteTorrServerUrlBox" />
+                        </StackPanel>
 
-                        <CheckBox x:Name="UseRamCacheCheck" Content="Кэшировать торренты в оперативной памяти (бережет SSD ноутбука)" />
+                        <StackPanel x:Name="LocalTorrServerPanel">
+                            <CheckBox x:Name="AutoStartTorrServerCheck" Content="Автоматически запускать TorrServer в фоне при старте" />
 
-                        <TextBlock Text="Путь к TorrServer-windows-amd64.exe" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,10,0,6" />
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBox x:Name="TorrServerPathBox" Grid.Column="0" Margin="0,0,6,0" />
-                            <Button Grid.Column="1" Content="Обзор..." Click="BrowseTorrServer_Click" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,6,0" />
-                            <Button x:Name="DownloadTorrServerBtn" Grid.Column="2" Content="Скачать" Click="DownloadTorrServer_Click" Style="{StaticResource ToolbarButtonStyle}" />
-                        </Grid>
+                            <Grid Margin="0,8,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="16" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Порт TorrServer" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,6" />
+                                    <TextBox x:Name="TorrServerPortBox" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Размер кэша (МБ)" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,6" />
+                                    <TextBox x:Name="RamCacheMbBox" />
+                                </StackPanel>
+                            </Grid>
+
+                            <CheckBox x:Name="UseRamCacheCheck" Content="Кэшировать торренты в оперативной памяти (бережет SSD ноутбука)" />
+
+                            <TextBlock Text="Путь к TorrServer-windows-amd64.exe" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,10,0,6" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="TorrServerPathBox" Grid.Column="0" Margin="0,0,6,0" />
+                                <Button Grid.Column="1" Content="Обзор..." Click="BrowseTorrServer_Click" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,6,0" />
+                                <Button x:Name="DownloadTorrServerBtn" Grid.Column="2" Content="Скачать" Click="DownloadTorrServer_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                            </Grid>
+                        </StackPanel>
+
+                        <Button x:Name="ClearCacheBtn"
+                                Content="Очистить активные торренты / кэш TorrServer"
+                                Click="ClearCacheBtn_Click"
+                                Style="{StaticResource ToolbarButtonStyle}"
+                                HorizontalAlignment="Left"
+                                Margin="0,10,0,0" />
                     </StackPanel>
                 </Border>
 
@@ -118,15 +143,16 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Section: Player -->
-                <TextBlock Text="Видеоплеер" FontSize="15" FontWeight="Bold" Margin="0,0,0,8" />
+                <!-- Section: Player & Laptop Comfort -->
+                <TextBlock Text="Видеоплеер и управление" FontSize="15" FontWeight="Bold" Margin="0,0,0,8" />
                 <Border Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="10" Padding="16" Margin="0,0,0,8">
                     <StackPanel>
                         <TextBlock Text="Режим воспроизведения" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,6" />
                         <ComboBox x:Name="PlayerModeCombo"
                                   SelectionChanged="PlayerModeCombo_SelectionChanged"
                                   Margin="0,0,0,10">
-                            <ComboBoxItem Content="Автоматически (MPV или найденный плеер на ПК)" Tag="ExternalMpv" />
+                            <ComboBoxItem Content="Встроенный MPV (внутри окна LampaBox, HDR/MKV/плейлисты)" Tag="EmbeddedMpv" />
+                            <ComboBoxItem Content="Внешний плеер (в отдельном окне)" Tag="ExternalMpv" />
                             <ComboBoxItem Content="Выбранный внешний плеер (.exe)" Tag="ExternalCustom" />
                             <ComboBoxItem Content="Встроенный веб-плеер Lampa" Tag="BuiltInWeb" />
                         </ComboBox>
@@ -146,19 +172,33 @@
                             </Grid.ColumnDefinitions>
                             <TextBox x:Name="CustomPlayerPathBox" Grid.Column="0" Margin="0,0,6,0" />
                             <Button Grid.Column="1" Content="Выбрать .exe" Click="BrowsePlayer_Click" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,6,0" />
-                            <Button x:Name="DownloadPlayerBtn" Grid.Column="2" Content="Скачать mpv.net" Click="DownloadPlayer_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                            <Button x:Name="DownloadPlayerBtn" Grid.Column="2" Content="Скачать MPV" Click="DownloadPlayer_Click" Style="{StaticResource ToolbarButtonStyle}" />
                         </Grid>
 
                         <CheckBox x:Name="FullscreenPlayerCheck" Content="Открывать внешний плеер сразу на весь экран" />
+                        <CheckBox x:Name="PreventSleepCheck" Content="Не давать ноутбуку гасить экран и засыпать во время просмотра" />
+                        <CheckBox x:Name="EnableGamepadCheck" Content="Управление с геймпада Xbox / DualSense (XInput)" />
                     </StackPanel>
                 </Border>
             </StackPanel>
         </ScrollViewer>
 
         <!-- Bottom Action Buttons -->
-        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-            <Button Content="Отмена" Click="Cancel_Click" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,8,0" Width="100" />
-            <Button Content="Сохранить" Click="Save_Click" Style="{StaticResource PrimaryButtonStyle}" Width="120" />
-        </StackPanel>
+        <Grid Grid.Row="1" Margin="0,16,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button Grid.Column="0"
+                    Content="Сохранить и прописать в Lampa"
+                    Click="SaveAndApplyToLampa_Click"
+                    Style="{StaticResource ToolbarButtonStyle}"
+                    ToolTip="Перезапишет TorrServer и Парсер внутри Lampa текущими значениями из этих настроек" />
+            <StackPanel Grid.Column="2" Orientation="Horizontal">
+                <Button Content="Отмена" Click="Cancel_Click" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,8,0" Width="100" />
+                <Button Content="Сохранить" Click="Save_Click" Style="{StaticResource PrimaryButtonStyle}" Width="120" />
+            </StackPanel>
+        </Grid>
     </Grid>
 </Window>

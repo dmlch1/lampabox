@@ -76,6 +76,25 @@ public sealed class TorrServerManager : IAsyncDisposable
         {
             var port = settings.TorrServerPort;
 
+            if (settings.TorrServerMode == TorrServerMode.RemoteUrl)
+            {
+                if (_process is { HasExited: false })
+                {
+                    try { _process.Kill(entireProcessTree: true); } catch { /* ignore */ }
+                    _process.Dispose();
+                    _process = null;
+                }
+
+                var remoteHost = Uri.TryCreate(settings.RemoteTorrServerUrl, UriKind.Absolute, out var rUri)
+                    ? rUri.Authority
+                    : settings.RemoteTorrServerUrl;
+
+                var ok = await _client.CheckHealthAsync(settings.RemoteTorrServerUrl, cancellationToken).ConfigureAwait(false);
+                return ok
+                    ? UpdateState(TorrServerStatus.ExternalRunning, $"Удалённый ({remoteHost})", port)
+                    : UpdateState(TorrServerStatus.Error, $"Недоступен ({remoteHost})", port);
+            }
+
             if (_process is { HasExited: false } && await _client.CheckHealthAsync(port, cancellationToken).ConfigureAwait(false))
             {
                 return UpdateState(TorrServerStatus.Running, $"Работает (:{port})", port);

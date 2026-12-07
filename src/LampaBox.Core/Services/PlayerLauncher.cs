@@ -9,11 +9,15 @@ namespace LampaBox.Core.Services;
 
 public sealed record DetectedPlayer(string Name, string ExecutablePath, bool IsMpvCompatible);
 
+public sealed record PlaylistItem(string Url, string Title);
+
 public sealed record PlayMediaRequest(
     string Url,
     string Title,
     double? StartSeconds = null,
-    string? TimelineHash = null);
+    string? TimelineHash = null,
+    IReadOnlyList<PlaylistItem>? Playlist = null,
+    int PlaylistIndex = 0);
 
 public sealed record PlaybackProgressUpdate(
     string? TimelineHash,
@@ -22,7 +26,7 @@ public sealed record PlaybackProgressUpdate(
     bool Ended);
 
 /// <summary>
-/// Discovers external media players on Windows, validates media URLs, and tracks MPV playback progress.
+/// Discovers external media players on Windows, builds playlist/IPC arguments, and tracks MPV playback progress.
 /// </summary>
 public sealed class PlayerLauncher
 {
@@ -147,12 +151,59 @@ public sealed class PlayerLauncher
         return installed.FirstOrDefault(p => p.IsMpvCompatible) ?? installed.FirstOrDefault();
     }
 
+    public DetectedPlayer? ResolveEmbeddedMpv(AppSettings settings)
+    {
+        if (settings.PlayerMode != PlayerMode.EmbeddedMpv)
+        {
+            return null;
+        }
+
+        return DiscoverInstalledPlayers()
+            .FirstOrDefault(p => GetExecutableFileName(p.ExecutablePath).Equals("mpv.exe", StringComparison.OrdinalIgnoreCase));
+    }
+
+    public string? WriteTempPlaylistFile(PlayMediaRequest request)
+    {
+        if (request.Playlist is not { Count: > 1 })
+        {
+            return null;
+        }
+
+        var validEntries = new List<PlaylistItem>();
+        foreach (var item in request.Playlist)
+        {
+            if (TryValidateStreamUrl(item.Url, out var safeUri) && safeUri is not null)
+            {
+                validEntries.Add(new PlaylistItem(safeUri.AbsoluteUri, SanitizeTitle(item.Title)));
+            }
+        }
+
+        if (validEntries.Count <= 1)
+        {
+            return null;
+        }
+
+        _paths.EnsureDirectoriesExist();
+        var m3uPath = Path.Combine(_paths.UpdatesDirectory, "current-playlist.m3u8");
+        var sb = new StringBuilder("#EXTM3U\n");
+        foreach (var item in validEntries)
+        {
+            sb.Append("#EXTINF:-1,").Append(item.Title).Append('\n');
+            sb.Append(item.Url).Append('\n');
+        }
+
+        File.WriteAllText(m3uPath, sb.ToString(), new UTF8Encoding(false));
+        return m3uPath;
+    }
+
     public static IReadOnlyList<string> BuildPlayerArguments(
         DetectedPlayer player,
         PlayMediaRequest request,
         Uri safeUrl,
         bool fullscreen,
-        string? ipcPipeName)
+        string? ipcPipeName,
+        string? playlistFilePath = null,
+        nint? embedWindowHandle = null)
     {
         var args = new List<string>();
         var safeTitle = SanitizeTitle(request.Title);
@@ -162,15 +213,25 @@ public sealed class PlayerLauncher
             var isPlainMpv = GetExecutableFileName(player.ExecutablePath)
                 .Equals("mpv.exe", StringComparison.OrdinalIgnoreCase);
 
-            if (isPlainMpv)
+            if (embedWindowHandle is { } wid && wid != nint.Zero && isPlainMpv)
             {
-                args.Add("--force-window=immediate");
+                args.Add($"--wid={wid}");
+                args.Add("--osc=yes");
+                args.Add("--keep-open=no");
             }
+            else
+            {
+                if (isPlainMpv)
+                {
+                    args.Add("--force-window=immediate");
+                }
+                if (fullscreen)
+                {
+                    args.Add("--fullscreen");
+                }
+            }
+
             args.Add("--hwdec=auto-safe");
-            if (fullscreen)
-            {
-                args.Add("--fullscreen");
-            }
             if (!string.IsNullOrWhiteSpace(safeTitle))
             {
                 args.Add($"--force-media-title={safeTitle}");
@@ -184,7 +245,20 @@ public sealed class PlayerLauncher
             {
                 args.Add($@"--input-ipc-server=\\.\pipe\{ipcPipeName}");
             }
-            args.Add(safeUrl.AbsoluteUri);
+
+            if (!string.IsNullOrWhiteSpace(playlistFilePath))
+            {
+                args.Add($"--playlist={playlistFilePath}");
+                if (request.PlaylistIndex > 0)
+                {
+                    args.Add($"--playlist-start={request.PlaylistIndex}");
+                }
+            }
+            else
+            {
+                args.Add(safeUrl.AbsoluteUri);
+            }
+
             return args;
         }
 
@@ -218,7 +292,7 @@ public sealed class PlayerLauncher
             }
         }
 
-        args.Add(safeUrl.AbsoluteUri);
+        args.Add(!string.IsNullOrWhiteSpace(playlistFilePath) ? playlistFilePath : safeUrl.AbsoluteUri);
         return args;
     }
 
@@ -237,8 +311,8 @@ public sealed class PlayerLauncher
             return Task.FromResult(false);
         }
 
-        var isMpvCompatibleExe = player.IsMpvCompatible;
-        var pipeName = isMpvCompatibleExe ? $"lampabox-mpv-{Guid.NewGuid():N}" : null;
+        var playlistFilePath = WriteTempPlaylistFile(request);
+        var pipeName = player.IsMpvCompatible ? $"lampabox-mpv-{Guid.NewGuid():N}" : null;
 
         var startInfo = new ProcessStartInfo
         {
@@ -246,7 +320,7 @@ public sealed class PlayerLauncher
             UseShellExecute = false
         };
 
-        foreach (var arg in BuildPlayerArguments(player, request, safeUrl, settings.FullscreenPlayer, pipeName))
+        foreach (var arg in BuildPlayerArguments(player, request, safeUrl, settings.FullscreenPlayer, pipeName, playlistFilePath))
         {
             startInfo.ArgumentList.Add(arg);
         }
@@ -265,6 +339,32 @@ public sealed class PlayerLauncher
 
         _ = TrackPlaybackAsync(process, pipeName, request.TimelineHash, cancellationToken);
         return Task.FromResult(true);
+    }
+
+    public void MonitorMpvProcess(Process process, string? pipeName, string? timelineHash, CancellationToken cancellationToken = default)
+    {
+        _ = TrackPlaybackAsync(process, pipeName, timelineHash, cancellationToken);
+    }
+
+    public static async Task<bool> SendMpvCommandAsync(string pipeName, string commandJson, CancellationToken cancellationToken = default)
+    {
+        if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(pipeName))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            await pipe.ConnectAsync(500, cancellationToken).ConfigureAwait(false);
+            using var writer = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+            await writer.WriteLineAsync(commandJson.AsMemory(), cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private async Task TrackPlaybackAsync(
@@ -312,7 +412,6 @@ public sealed class PlayerLauncher
         Action<double, double> onProgress,
         CancellationToken ct)
     {
-        // Give mpv up to 4 seconds to create its named pipe server
         for (var i = 0; i < 20 && !ct.IsCancellationRequested && !process.HasExited; i++)
         {
             try

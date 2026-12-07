@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using LampaBox.App.Native;
+using LampaBox.Core.Bridge;
 using LampaBox.Core.Models;
 using LampaBox.Core.Services;
 
@@ -10,13 +11,15 @@ public partial class SettingsWindow : Window
 {
     private readonly GitHubReleaseInstaller _installer;
     private readonly AppUpdateService _updateService;
+    private readonly ITorrServerClient _torrServerClient;
     private readonly IReadOnlyList<DetectedPlayer> _detectedPlayers;
 
     public SettingsWindow(
         AppSettings current,
         IReadOnlyList<DetectedPlayer> detectedPlayers,
         GitHubReleaseInstaller installer,
-        AppUpdateService updateService)
+        AppUpdateService updateService,
+        ITorrServerClient torrServerClient)
     {
         InitializeComponent();
         WindowDwm.ApplyDarkTitleBar(this);
@@ -24,22 +27,28 @@ public partial class SettingsWindow : Window
         _detectedPlayers = detectedPlayers;
         _installer = installer;
         _updateService = updateService;
+        _torrServerClient = torrServerClient;
 
         UpdatedSettings = Clone(current);
         PopulateFields(UpdatedSettings);
     }
 
     public AppSettings UpdatedSettings { get; private set; }
+    public bool ApplyConfigToLampaNow { get; private set; }
 
     private void PopulateFields(AppSettings s)
     {
         LampaUrlBox.Text = s.LampaUrl;
+        AutoSwitchDeadMirrorCheck.IsChecked = s.AutoSwitchDeadMirror;
         AutoConfigureLampaCheck.IsChecked = s.AutoConfigureLampa;
+        ForceBridgeSettingsCheck.IsChecked = s.ForceBridgeSettings;
         AutoCheckUpdatesCheck.IsChecked = s.AutoCheckUpdates;
         StartFullscreenCheck.IsChecked = s.StartFullscreen;
         MinimizeToTrayCheck.IsChecked = s.MinimizeToTrayOnClose;
         AppVersionText.Text = $"Текущая версия: v{AppUpdateService.GetCurrentAppVersion().ToString(3)}";
 
+        TorrServerModeCombo.SelectedIndex = s.TorrServerMode == TorrServerMode.RemoteUrl ? 1 : 0;
+        RemoteTorrServerUrlBox.Text = s.RemoteTorrServerUrl;
         AutoStartTorrServerCheck.IsChecked = s.AutoStartTorrServer;
         TorrServerPortBox.Text = s.TorrServerPort.ToString();
         RamCacheMbBox.Text = s.RamCacheMb.ToString();
@@ -52,20 +61,41 @@ public partial class SettingsWindow : Window
 
         PlayerModeCombo.SelectedIndex = s.PlayerMode switch
         {
-            PlayerMode.ExternalMpv => 0,
-            PlayerMode.ExternalCustom => 1,
-            PlayerMode.BuiltInWeb => 2,
+            PlayerMode.EmbeddedMpv => 0,
+            PlayerMode.ExternalMpv => 1,
+            PlayerMode.ExternalCustom => 2,
+            PlayerMode.BuiltInWeb => 3,
             _ => 0
         };
 
         CustomPlayerPathBox.Text = s.CustomPlayerPath ?? string.Empty;
         FullscreenPlayerCheck.IsChecked = s.FullscreenPlayer;
+        PreventSleepCheck.IsChecked = s.PreventSleepDuringPlayback;
+        EnableGamepadCheck.IsChecked = s.EnableGamepadNavigation;
 
         DetectedPlayersText.Text = _detectedPlayers.Count > 0
             ? "Найдены плееры на ПК: " + string.Join(", ", _detectedPlayers.Select(p => p.Name))
-            : "Внешние плееры (MPV / PotPlayer / MPC-HC / VLC) не найдены — будет использован веб-плеер, либо установите MPV.";
+            : "Внешние плееры (MPV / PotPlayer / MPC-HC / VLC) не найдены — нажмите «Скачать MPV».";
 
+        UpdateTorrServerModePanels();
         UpdateCustomPathEnabledState();
+    }
+
+    private void TorrServerModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateTorrServerModePanels();
+    }
+
+    private void UpdateTorrServerModePanels()
+    {
+        if (LocalTorrServerPanel is null || RemoteTorrServerPanel is null)
+        {
+            return;
+        }
+
+        var isRemote = TorrServerModeCombo.SelectedIndex == 1;
+        RemoteTorrServerPanel.Visibility = isRemote ? Visibility.Visible : Visibility.Collapsed;
+        LocalTorrServerPanel.Visibility = isRemote ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
@@ -120,6 +150,28 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private async void ClearCacheBtn_Click(object sender, RoutedEventArgs e)
+    {
+        ClearCacheBtn.IsEnabled = false;
+        ClearCacheBtn.Content = "Очистка...";
+        try
+        {
+            var tempSettings = BuildSettingsFromForm();
+            var url = LocalWebBridgeProxy.GetEffectiveTorrServerBaseUrl(tempSettings);
+            var removed = await _torrServerClient.ClearAllTorrentsAsync(url);
+            System.Windows.MessageBox.Show(
+                removed > 0 ? $"Удалено активных торрентов: {removed}." : "Активных торрентов не найдено (либо TorrServer не запущен).",
+                "TorrServer",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+        finally
+        {
+            ClearCacheBtn.Content = "Очистить активные торренты / кэш TorrServer";
+            ClearCacheBtn.IsEnabled = true;
+        }
+    }
+
     private void MirrorPreset_Click(object sender, RoutedEventArgs e)
     {
         if (sender is System.Windows.Controls.Button btn && btn.Tag is string url)
@@ -148,7 +200,7 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        CustomPlayerPathBox.IsEnabled = PlayerModeCombo.SelectedIndex == 1;
+        CustomPlayerPathBox.IsEnabled = PlayerModeCombo.SelectedIndex == 2;
     }
 
     private void BrowseTorrServer_Click(object sender, RoutedEventArgs e)
@@ -205,7 +257,7 @@ public partial class SettingsWindow : Window
         if (dlg.ShowDialog() == true)
         {
             CustomPlayerPathBox.Text = dlg.FileName;
-            PlayerModeCombo.SelectedIndex = 1;
+            PlayerModeCombo.SelectedIndex = 2;
         }
     }
 
@@ -215,10 +267,10 @@ public partial class SettingsWindow : Window
         DownloadPlayerBtn.Content = "Загрузка...";
         try
         {
-            var path = await _installer.InstallLatestMpvNetAsync();
-            DetectedPlayersText.Text = "Плеер установлен: " + path;
+            var path = await _installer.InstallLatestMpvAsync();
+            DetectedPlayersText.Text = "Встроенный MPV установлен: " + path;
             System.Windows.MessageBox.Show(
-                $"Плеер mpv.net успешно установлен:\n{path}",
+                $"Плеер MPV успешно установлен:\n{path}",
                 "LampaBox",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
@@ -226,50 +278,96 @@ public partial class SettingsWindow : Window
         catch (Exception ex)
         {
             System.Windows.MessageBox.Show(
-                $"Ошибка скачивания mpv.net:\n{ex.Message}",
+                $"Ошибка скачивания MPV:\n{ex.Message}",
                 "LampaBox",
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
         }
         finally
         {
-            DownloadPlayerBtn.Content = "Скачать mpv.net";
+            DownloadPlayerBtn.Content = "Скачать MPV";
             DownloadPlayerBtn.IsEnabled = true;
         }
     }
 
     private void Save_Click(object sender, RoutedEventArgs e)
     {
+        CommitAndClose(applyToLampaNow: false);
+    }
+
+    private void SaveAndApplyToLampa_Click(object sender, RoutedEventArgs e)
+    {
+        CommitAndClose(applyToLampaNow: true);
+    }
+
+    private void CommitAndClose(bool applyToLampaNow)
+    {
+        if (!TryValidateForm(out var built))
+        {
+            return;
+        }
+
+        UpdatedSettings = built;
+        ApplyConfigToLampaNow = applyToLampaNow;
+        DialogResult = true;
+        Close();
+    }
+
+    private bool TryValidateForm(out AppSettings built)
+    {
+        built = new AppSettings();
         if (!int.TryParse(TorrServerPortBox.Text.Trim(), out var port) || port is < 1024 or > 65535)
         {
             System.Windows.MessageBox.Show("Укажите корректный порт TorrServer (1024–65535).", "Проверка", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
+            return false;
         }
 
         if (!int.TryParse(RamCacheMbBox.Text.Trim(), out var cacheMb) || cacheMb is < 16 or > 4096)
         {
             System.Windows.MessageBox.Show("Размер кэша должен быть от 16 до 4096 МБ.", "Проверка", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
+            return false;
         }
+
+        if (TorrServerModeCombo.SelectedIndex == 1 &&
+            (!Uri.TryCreate(RemoteTorrServerUrlBox.Text.Trim(), UriKind.Absolute, out var remoteUri) ||
+             (remoteUri.Scheme != Uri.UriSchemeHttp && remoteUri.Scheme != Uri.UriSchemeHttps)))
+        {
+            System.Windows.MessageBox.Show("Укажите корректный URL удалённого TorrServer (например http://192.168.1.50:8090).", "Проверка", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
+
+        built = BuildSettingsFromForm();
+        return true;
+    }
+
+    private AppSettings BuildSettingsFromForm()
+    {
+        _ = int.TryParse(TorrServerPortBox.Text.Trim(), out var port);
+        _ = int.TryParse(RamCacheMbBox.Text.Trim(), out var cacheMb);
 
         var mode = PlayerModeCombo.SelectedIndex switch
         {
-            1 => PlayerMode.ExternalCustom,
-            2 => PlayerMode.BuiltInWeb,
-            _ => PlayerMode.ExternalMpv
+            1 => PlayerMode.ExternalMpv,
+            2 => PlayerMode.ExternalCustom,
+            3 => PlayerMode.BuiltInWeb,
+            _ => PlayerMode.EmbeddedMpv
         };
 
-        UpdatedSettings = new AppSettings
+        return new AppSettings
         {
             ConfigVersion = AppSettings.CurrentConfigVersion,
             LampaUrl = string.IsNullOrWhiteSpace(LampaUrlBox.Text) ? AppSettings.DefaultLampaUrl : LampaUrlBox.Text.Trim(),
+            AutoSwitchDeadMirror = AutoSwitchDeadMirrorCheck.IsChecked == true,
             AutoConfigureLampa = AutoConfigureLampaCheck.IsChecked == true,
+            ForceBridgeSettings = ForceBridgeSettingsCheck.IsChecked == true,
             AutoCheckUpdates = AutoCheckUpdatesCheck.IsChecked == true,
             StartFullscreen = StartFullscreenCheck.IsChecked == true,
             MinimizeToTrayOnClose = MinimizeToTrayCheck.IsChecked == true,
+            TorrServerMode = TorrServerModeCombo.SelectedIndex == 1 ? TorrServerMode.RemoteUrl : TorrServerMode.LocalManaged,
+            RemoteTorrServerUrl = string.IsNullOrWhiteSpace(RemoteTorrServerUrlBox.Text) ? "http://192.168.1.50:8090" : RemoteTorrServerUrlBox.Text.Trim(),
             AutoStartTorrServer = AutoStartTorrServerCheck.IsChecked == true,
-            TorrServerPort = port,
-            RamCacheMb = cacheMb,
+            TorrServerPort = port is >= 1024 and <= 65535 ? port : 8090,
+            RamCacheMb = cacheMb is >= 16 and <= 4096 ? cacheMb : 128,
             UseRamCache = UseRamCacheCheck.IsChecked == true,
             TorrServerExecutablePath = string.IsNullOrWhiteSpace(TorrServerPathBox.Text) ? null : TorrServerPathBox.Text.Trim(),
             ParserEnabled = ParserEnabledCheck.IsChecked == true,
@@ -278,11 +376,10 @@ public partial class SettingsWindow : Window
             ParserApiKey = string.IsNullOrWhiteSpace(ParserApiKeyBox.Text) ? null : ParserApiKeyBox.Text.Trim(),
             PlayerMode = mode,
             CustomPlayerPath = string.IsNullOrWhiteSpace(CustomPlayerPathBox.Text) ? null : CustomPlayerPathBox.Text.Trim(),
-            FullscreenPlayer = FullscreenPlayerCheck.IsChecked == true
+            FullscreenPlayer = FullscreenPlayerCheck.IsChecked == true,
+            PreventSleepDuringPlayback = PreventSleepCheck.IsChecked == true,
+            EnableGamepadNavigation = EnableGamepadCheck.IsChecked == true
         };
-
-        DialogResult = true;
-        Close();
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e)
@@ -295,12 +392,16 @@ public partial class SettingsWindow : Window
     {
         ConfigVersion = s.ConfigVersion,
         LampaUrl = s.LampaUrl,
+        AutoSwitchDeadMirror = s.AutoSwitchDeadMirror,
+        TorrServerMode = s.TorrServerMode,
+        RemoteTorrServerUrl = s.RemoteTorrServerUrl,
         AutoStartTorrServer = s.AutoStartTorrServer,
         TorrServerPort = s.TorrServerPort,
         TorrServerExecutablePath = s.TorrServerExecutablePath,
         UseRamCache = s.UseRamCache,
         RamCacheMb = s.RamCacheMb,
         AutoConfigureLampa = s.AutoConfigureLampa,
+        ForceBridgeSettings = s.ForceBridgeSettings,
         ParserEnabled = s.ParserEnabled,
         ParserType = s.ParserType,
         ParserUrl = s.ParserUrl,
@@ -308,6 +409,8 @@ public partial class SettingsWindow : Window
         PlayerMode = s.PlayerMode,
         CustomPlayerPath = s.CustomPlayerPath,
         FullscreenPlayer = s.FullscreenPlayer,
+        PreventSleepDuringPlayback = s.PreventSleepDuringPlayback,
+        EnableGamepadNavigation = s.EnableGamepadNavigation,
         MinimizeToTrayOnClose = s.MinimizeToTrayOnClose,
         StartFullscreen = s.StartFullscreen,
         AutoCheckUpdates = s.AutoCheckUpdates

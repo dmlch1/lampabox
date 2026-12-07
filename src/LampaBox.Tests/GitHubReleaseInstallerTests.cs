@@ -46,6 +46,24 @@ public sealed class GitHubReleaseInstallerTests
     }
 
     [Fact]
+    public void SelectMpvSevenZipAsset_PrefersStandardCpuBuildOverV3AndDev()
+    {
+        var assets = new[]
+        {
+            new GitHubAsset("mpv-dev-x86_64-20261207-git-abc.7z", "https://example.com/dev.7z", 32000000),
+            new GitHubAsset("mpv-x86_64-v3-20261207-git-abc.7z", "https://example.com/v3.7z", 29000000),
+            new GitHubAsset("mpv-x86_64-20261207-git-abc.7z", "https://example.com/x64.7z", 27000000),
+            new GitHubAsset("mpv-aarch64-20261207-git-abc.7z", "https://example.com/arm64.7z", 27000000)
+        };
+
+        var x64 = GitHubReleaseInstaller.SelectMpvSevenZipAsset(assets, Architecture.X64);
+        var arm64 = GitHubReleaseInstaller.SelectMpvSevenZipAsset(assets, Architecture.Arm64);
+
+        Assert.Equal("mpv-x86_64-20261207-git-abc.7z", x64?.Name);
+        Assert.Equal("mpv-aarch64-20261207-git-abc.7z", arm64?.Name);
+    }
+
+    [Fact]
     public void ParseAssets_ExtractsValidAssetsFromGitHubJson()
     {
         const string json = """

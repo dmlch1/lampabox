@@ -6,19 +6,33 @@ namespace LampaBox.Core.Models;
 public enum PlayerMode
 {
     /// <summary>
-    /// Automatically locate and launch mpv (with timeline/resume IPC) or fallback to another detected player.
+    /// Embed mpv inside the LampaBox window (or fall back to an external player if mpv.exe is unavailable).
     /// </summary>
-    ExternalMpv = 0,
+    EmbeddedMpv = 0,
+
+    /// <summary>
+    /// Launch mpv/mpv.net or another detected player in a separate window.
+    /// </summary>
+    ExternalMpv = 1,
 
     /// <summary>
     /// Launch a user-selected external player binary (PotPlayer, MPC-HC/BE, VLC, etc.).
     /// </summary>
-    ExternalCustom = 1,
+    ExternalCustom = 2,
 
     /// <summary>
     /// Use Lampa's built-in WebView2 HTML5 player without spawning an external process.
     /// </summary>
-    BuiltInWeb = 2
+    BuiltInWeb = 3
+}
+
+/// <summary>
+/// Selects whether TorrServer runs locally on this PC or connects to another host on the LAN.
+/// </summary>
+public enum TorrServerMode
+{
+    LocalManaged = 0,
+    RemoteUrl = 1
 }
 
 /// <summary>
@@ -28,13 +42,14 @@ public sealed class AppSettings
 {
     public const string DefaultLampaUrl = "https://cf.lampa.mx";
     public const string DefaultParserUrl = "https://jr.maxvol.pro";
-    public const int CurrentConfigVersion = 3;
+    public const int CurrentConfigVersion = 4;
 
     public int ConfigVersion { get; set; }
     public string LampaUrl { get; set; } = DefaultLampaUrl;
+    public bool AutoSwitchDeadMirror { get; set; } = true;
 
-    public static AppSettings CreateDefault() => new() { ConfigVersion = CurrentConfigVersion };
-
+    public TorrServerMode TorrServerMode { get; set; } = TorrServerMode.LocalManaged;
+    public string RemoteTorrServerUrl { get; set; } = "http://192.168.1.50:8090";
     public bool AutoStartTorrServer { get; set; } = true;
     public int TorrServerPort { get; set; } = 8090;
     public string? TorrServerExecutablePath { get; set; }
@@ -43,18 +58,23 @@ public sealed class AppSettings
     public int RamCacheMb { get; set; } = 128;
 
     public bool AutoConfigureLampa { get; set; } = true;
+    public bool ForceBridgeSettings { get; set; } = false;
     public bool ParserEnabled { get; set; } = true;
     public string ParserType { get; set; } = "jackett";
     public string ParserUrl { get; set; } = DefaultParserUrl;
     public string? ParserApiKey { get; set; }
 
-    public PlayerMode PlayerMode { get; set; } = PlayerMode.ExternalMpv;
+    public PlayerMode PlayerMode { get; set; } = PlayerMode.EmbeddedMpv;
     public string? CustomPlayerPath { get; set; }
     public bool FullscreenPlayer { get; set; } = true;
 
+    public bool PreventSleepDuringPlayback { get; set; } = true;
+    public bool EnableGamepadNavigation { get; set; } = true;
     public bool MinimizeToTrayOnClose { get; set; } = false;
     public bool StartFullscreen { get; set; } = false;
     public bool AutoCheckUpdates { get; set; } = true;
+
+    public static AppSettings CreateDefault() => new() { ConfigVersion = CurrentConfigVersion };
 }
 
 /// <summary>

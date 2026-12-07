@@ -5,7 +5,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
+using System.Windows.Threading;
 using LampaBox.App.Native;
 using LampaBox.Core.Bridge;
 using LampaBox.Core.Models;
@@ -13,7 +13,6 @@ using LampaBox.Core.Services;
 using Microsoft.Extensions.Logging;
 using Microsoft.Web.WebView2.Core;
 using Brush = System.Windows.Media.Brush;
-using Color = System.Windows.Media.Color;
 
 namespace LampaBox.App;
 
@@ -22,11 +21,15 @@ public partial class MainWindow : Window
     private readonly AppPaths _paths;
     private readonly ISettingsStore _settingsStore;
     private readonly TorrServerManager _torrServerManager;
+    private readonly ITorrServerClient _torrServerClient;
+    private readonly EndpointHealthChecker _healthChecker;
     private readonly GitHubReleaseInstaller _installer;
     private readonly AppUpdateService _updateService;
     private readonly LocalWebBridgeProxy _bridgeProxy;
     private readonly PlayerLauncher _playerLauncher;
     private readonly ILogger<MainWindow> _logger;
+    private readonly DispatcherTimer _statsTimer;
+    private readonly GamepadNavigator _gamepadNavigator;
 
     private AppSettings _settings;
     private System.Windows.Forms.NotifyIcon? _trayIcon;
@@ -37,10 +40,16 @@ public partial class MainWindow : Window
     private bool _isInitializingUi;
     private string? _bridgeScriptId;
 
+    private Process? _embeddedMpvProcess;
+    private string? _embeddedMpvPipeName;
+    private bool _isExternalPlaybackActive;
+
     public MainWindow(
         AppPaths paths,
         ISettingsStore settingsStore,
         TorrServerManager torrServerManager,
+        ITorrServerClient torrServerClient,
+        EndpointHealthChecker healthChecker,
         GitHubReleaseInstaller installer,
         AppUpdateService updateService,
         LocalWebBridgeProxy bridgeProxy,
@@ -52,6 +61,8 @@ public partial class MainWindow : Window
         _paths = paths;
         _settingsStore = settingsStore;
         _torrServerManager = torrServerManager;
+        _torrServerClient = torrServerClient;
+        _healthChecker = healthChecker;
         _installer = installer;
         _updateService = updateService;
         _bridgeProxy = bridgeProxy;
@@ -64,6 +75,14 @@ public partial class MainWindow : Window
 
         _torrServerManager.StateChanged += TorrServerManager_StateChanged;
         _playerLauncher.ProgressUpdated += PlayerLauncher_ProgressUpdated;
+
+        _statsTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
+        _statsTimer.Tick += StatsTimer_Tick;
+
+        _gamepadNavigator = new GamepadNavigator(this)
+        {
+            IsEnabled = _settings.EnableGamepadNavigation
+        };
 
         Loaded += MainWindow_Loaded;
         Closing += MainWindow_Closing;
@@ -79,12 +98,14 @@ public partial class MainWindow : Window
             SetFullscreen(true);
         }
 
+        _statsTimer.Start();
+        _gamepadNavigator.Start();
         await InitializeBackendAndWebViewAsync();
     }
 
     private async Task InitializeBackendAndWebViewAsync()
     {
-        if (_settings.AutoStartTorrServer)
+        if (_settings.AutoStartTorrServer || _settings.TorrServerMode == TorrServerMode.RemoteUrl)
         {
             await _torrServerManager.StartAsync(_settings);
         }
@@ -93,9 +114,61 @@ public partial class MainWindow : Window
             UpdateTorrServerIndicator(_torrServerManager.CurrentState);
         }
 
+        if (_settings.AutoSwitchDeadMirror)
+        {
+            var mirrorCheck = await _healthChecker.ResolveWorkingLampaMirrorAsync(_settings.LampaUrl);
+            if (mirrorCheck.Switched)
+            {
+                _settings.LampaUrl = mirrorCheck.SelectedUrl;
+                await _settingsStore.SaveAsync(_settings);
+                SyncTopBarControls();
+            }
+        }
+
         UpdateSetupBanner();
         _ = CheckAndStageAppUpdateAsync();
         await InitializeWebViewAsync();
+    }
+
+    private async void StatsTimer_Tick(object? sender, EventArgs e)
+    {
+        var state = _torrServerManager.CurrentState;
+        if (state.Status is not (TorrServerStatus.Running or TorrServerStatus.ExternalRunning))
+        {
+            ClearTorrServerCacheButton.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        ClearTorrServerCacheButton.Visibility = Visibility.Visible;
+        var baseUrl = LocalWebBridgeProxy.GetEffectiveTorrServerBaseUrl(_settings);
+        var stats = await _torrServerClient.GetStatsAsync(baseUrl);
+
+        if (stats.ActiveCount > 0 && stats.DownloadSpeedBytesPerSec > 0)
+        {
+            var mbps = stats.DownloadSpeedBytesPerSec / (1024.0 * 1024.0);
+            TorrServerStatusText.Text = $"TorrServer • ↓ {mbps:F1} МБ/с • {stats.ActivePeers} пиров";
+        }
+        else
+        {
+            TorrServerStatusText.Text = $"TorrServer: {state.Message}";
+        }
+    }
+
+    private async void ClearTorrServerCacheButton_Click(object sender, RoutedEventArgs e)
+    {
+        ClearTorrServerCacheButton.IsEnabled = false;
+        try
+        {
+            var baseUrl = LocalWebBridgeProxy.GetEffectiveTorrServerBaseUrl(_settings);
+            var removed = await _torrServerClient.ClearAllTorrentsAsync(baseUrl);
+            TorrServerStatusText.Text = removed > 0
+                ? $"TorrServer: очищено ({removed})"
+                : "TorrServer: кэш пуст";
+        }
+        finally
+        {
+            ClearTorrServerCacheButton.IsEnabled = true;
+        }
     }
 
     private async Task CheckAndStageAppUpdateAsync()
@@ -217,7 +290,7 @@ public partial class MainWindow : Window
         });
     }
 
-    private async Task InjectOrRefreshBridgeScriptAsync()
+    private async Task InjectOrRefreshBridgeScriptAsync(bool forceApplyNow = false)
     {
         if (LampaWebView.CoreWebView2 is null)
         {
@@ -237,6 +310,12 @@ public partial class MainWindow : Window
         var intercept = hasExternalPlayer && _settings.PlayerMode != PlayerMode.BuiltInWeb;
         await LampaWebView.CoreWebView2.ExecuteScriptAsync(
             $"if (window.__lampaBoxSetIntercept) window.__lampaBoxSetIntercept({(intercept ? "true" : "false")});");
+
+        if (forceApplyNow)
+        {
+            await LampaWebView.CoreWebView2.ExecuteScriptAsync(
+                "if (window.__lampaBoxApplyConfigNow) window.__lampaBoxApplyConfigNow();");
+        }
     }
 
     private async void CoreWebView2_WebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -258,17 +337,58 @@ public partial class MainWindow : Window
                     ? sec
                     : null;
                 var timelineHash = root.TryGetProperty("timelineHash", out var hashProp) ? hashProp.GetString() : null;
+                var playlistIndex = root.TryGetProperty("playlistIndex", out var idxProp) && idxProp.TryGetInt32(out var idx)
+                    ? idx
+                    : 0;
+
+                List<PlaylistItem>? playlist = null;
+                if (root.TryGetProperty("playlist", out var plProp) && plProp.ValueKind == JsonValueKind.Array)
+                {
+                    playlist = new List<PlaylistItem>();
+                    foreach (var item in plProp.EnumerateArray())
+                    {
+                        var itemUrl = item.TryGetProperty("url", out var iu) ? iu.GetString() : null;
+                        var itemTitle = item.TryGetProperty("title", out var it) ? it.GetString() : "Серия";
+                        if (!string.IsNullOrWhiteSpace(itemUrl))
+                        {
+                            playlist.Add(new PlaylistItem(
+                                LocalWebBridgeProxy.RewriteVirtualStreamUrlForPlayer(itemUrl, _settings),
+                                itemTitle ?? "Серия"));
+                        }
+                    }
+                }
 
                 if (!string.IsNullOrWhiteSpace(url))
                 {
-                    var directUrl = LocalWebBridgeProxy.RewriteVirtualStreamUrlForPlayer(url, _settings.TorrServerPort);
-                    var launched = await _playerLauncher.LaunchAsync(
-                        new PlayMediaRequest(directUrl, title ?? "LampaBox", startSeconds, timelineHash),
-                        _settings);
+                    var directUrl = LocalWebBridgeProxy.RewriteVirtualStreamUrlForPlayer(url, _settings);
+                    var request = new PlayMediaRequest(
+                        directUrl,
+                        title ?? "LampaBox",
+                        startSeconds,
+                        timelineHash,
+                        playlist,
+                        playlistIndex);
+
+                    var launched = false;
+                    if (_settings.PlayerMode == PlayerMode.EmbeddedMpv &&
+                        _playerLauncher.ResolveEmbeddedMpv(_settings) is { } embeddedMpv)
+                    {
+                        launched = LaunchEmbeddedMpv(embeddedMpv, request);
+                    }
 
                     if (!launched)
                     {
-                        _logger.LogWarning("External player failed to launch; falling back to Lampa web player.");
+                        launched = await _playerLauncher.LaunchAsync(request, _settings);
+                        if (launched)
+                        {
+                            _isExternalPlaybackActive = true;
+                            UpdateKeepAwakeState();
+                        }
+                    }
+
+                    if (!launched)
+                    {
+                        _logger.LogWarning("External/embedded player failed to launch; falling back to Lampa web player.");
                         await LampaWebView.CoreWebView2.ExecuteScriptAsync(
                             "if (window.__lampaBoxFallbackPlay) window.__lampaBoxFallbackPlay();");
                     }
@@ -279,6 +399,117 @@ public partial class MainWindow : Window
         {
             _logger.LogWarning(ex, "Failed to process WebView2 message.");
         }
+    }
+
+    private bool LaunchEmbeddedMpv(DetectedPlayer mpvPlayer, PlayMediaRequest request)
+    {
+        if (!PlayerLauncher.TryValidateStreamUrl(request.Url, out var safeUri) || safeUri is null)
+        {
+            return false;
+        }
+
+        StopEmbeddedMpv();
+
+        EmbeddedPlayerTitle.Text = request.Title;
+        NextEpisodeButton.Visibility = request.Playlist is { Count: > 1 }
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        EmbeddedPlayerOverlay.Visibility = Visibility.Visible;
+        EmbeddedPlayerOverlay.UpdateLayout();
+
+        var hwnd = MpvHost.HostHandle;
+        if (hwnd == nint.Zero)
+        {
+            EmbeddedPlayerOverlay.Visibility = Visibility.Collapsed;
+            return false;
+        }
+
+        var playlistPath = _playerLauncher.WriteTempPlaylistFile(request);
+        var pipeName = $"lampabox-mpv-{Guid.NewGuid():N}";
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = mpvPlayer.ExecutablePath,
+            UseShellExecute = false
+        };
+
+        foreach (var arg in PlayerLauncher.BuildPlayerArguments(
+                     mpvPlayer,
+                     request,
+                     safeUri,
+                     fullscreen: false,
+                     ipcPipeName: pipeName,
+                     playlistFilePath: playlistPath,
+                     embedWindowHandle: hwnd))
+        {
+            startInfo.ArgumentList.Add(arg);
+        }
+
+        var proc = new Process
+        {
+            StartInfo = startInfo,
+            EnableRaisingEvents = true
+        };
+
+        if (!proc.Start())
+        {
+            proc.Dispose();
+            EmbeddedPlayerOverlay.Visibility = Visibility.Collapsed;
+            return false;
+        }
+
+        _embeddedMpvProcess = proc;
+        _embeddedMpvPipeName = pipeName;
+        UpdateKeepAwakeState();
+
+        _playerLauncher.MonitorMpvProcess(proc, pipeName, request.TimelineHash);
+        return true;
+    }
+
+    private void StopEmbeddedMpv()
+    {
+        var proc = _embeddedMpvProcess;
+        _embeddedMpvProcess = null;
+        _embeddedMpvPipeName = null;
+
+        if (proc is not null)
+        {
+            try
+            {
+                if (!proc.HasExited)
+                {
+                    proc.Kill(entireProcessTree: true);
+                }
+            }
+            catch
+            {
+                // Ignore if already exited
+            }
+        }
+
+        EmbeddedPlayerOverlay.Visibility = Visibility.Collapsed;
+        NextEpisodeButton.Visibility = Visibility.Collapsed;
+        UpdateKeepAwakeState();
+        LampaWebView.Focus();
+    }
+
+    private async void NextEpisodeButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrWhiteSpace(_embeddedMpvPipeName))
+        {
+            await PlayerLauncher.SendMpvCommandAsync(_embeddedMpvPipeName, "{\"command\":[\"playlist-next\"]}");
+        }
+    }
+
+    private void CloseEmbeddedPlayerButton_Click(object sender, RoutedEventArgs e)
+    {
+        StopEmbeddedMpv();
+    }
+
+    private void UpdateKeepAwakeState()
+    {
+        var active = _settings.PreventSleepDuringPlayback &&
+                     (_embeddedMpvProcess is { HasExited: false } || _isExternalPlaybackActive);
+        PowerManager.SetKeepAwake(active);
     }
 
     private async void CoreWebView2_WebResourceRequested(object? sender, CoreWebView2WebResourceRequestedEventArgs args)
@@ -392,6 +623,19 @@ public partial class MainWindow : Window
     {
         Dispatcher.InvokeAsync(async () =>
         {
+            if (update.Ended)
+            {
+                _isExternalPlaybackActive = false;
+                if (_embeddedMpvProcess is not null)
+                {
+                    StopEmbeddedMpv();
+                }
+                else
+                {
+                    UpdateKeepAwakeState();
+                }
+            }
+
             if (LampaWebView.CoreWebView2 is null)
             {
                 return;
@@ -432,12 +676,16 @@ public partial class MainWindow : Window
             _ => (Brush)FindResource("TextSecondary")
         };
         TorrServerDot.Fill = dotBrush;
+        ClearTorrServerCacheButton.Visibility = state.Status is TorrServerStatus.Running or TorrServerStatus.ExternalRunning
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     private void UpdateSetupBanner()
     {
         var torrState = _torrServerManager.CurrentState.Status;
-        var missingTorrServer = torrState == TorrServerStatus.MissingBinary;
+        var missingTorrServer = _settings.TorrServerMode == TorrServerMode.LocalManaged &&
+                                torrState == TorrServerStatus.MissingBinary;
         var missingPlayer = _settings.PlayerMode != PlayerMode.BuiltInWeb && _playerLauncher.ResolvePlayer(_settings) is null;
 
         if (!missingTorrServer && !missingPlayer)
@@ -452,8 +700,8 @@ public partial class MainWindow : Window
 
         if (missingTorrServer && missingPlayer)
         {
-            SetupBannerTitle.Text = "Осталось установить TorrServer и внешний плеер mpv.net";
-            SetupBannerSubtitle.Text = "Нажмите «Скачать TorrServer» и «Скачать плеер (mpv.net)» — всё установится автоматически в папку приложения.";
+            SetupBannerTitle.Text = "Осталось установить TorrServer и встроенный плеер MPV";
+            SetupBannerSubtitle.Text = "Нажмите «Скачать TorrServer» и «Скачать встроенный MPV» — всё установится автоматически в папку приложения.";
         }
         else if (missingTorrServer)
         {
@@ -462,8 +710,8 @@ public partial class MainWindow : Window
         }
         else
         {
-            SetupBannerTitle.Text = "Внешний плеер не найден — сейчас используется веб-плеер браузера";
-            SetupBannerSubtitle.Text = "Нажмите «Скачать плеер (mpv.net)» (поддержка 4K HDR, MKV и любых аудиодорожек) или выберите свой плеер в Настройках.";
+            SetupBannerTitle.Text = "Внешний/встроенный плеер не найден — сейчас используется веб-плеер браузера";
+            SetupBannerSubtitle.Text = "Нажмите «Скачать встроенный MPV» (поддержка 4K HDR, MKV и любых аудиодорожек) или выберите свой плеер в Настройках.";
         }
     }
 
@@ -473,10 +721,16 @@ public partial class MainWindow : Window
         try
         {
             ParserStatusText.Text = _settings.ParserEnabled
-                ? $"Парсер: {ShortHost(_settings.ParserUrl)}"
+                ? ShortHost(_settings.ParserUrl)
                 : "Парсер: выкл";
 
-            PlayerQuickSelector.SelectedIndex = _settings.PlayerMode == PlayerMode.BuiltInWeb ? 1 : 0;
+            PlayerQuickSelector.SelectedIndex = _settings.PlayerMode switch
+            {
+                PlayerMode.EmbeddedMpv => 0,
+                PlayerMode.ExternalMpv or PlayerMode.ExternalCustom => 1,
+                PlayerMode.BuiltInWeb => 2,
+                _ => 0
+            };
         }
         finally
         {
@@ -549,14 +803,14 @@ public partial class MainWindow : Window
 
         try
         {
-            await _installer.InstallLatestMpvNetAsync(progress);
+            await _installer.InstallLatestMpvAsync(progress);
             await InjectOrRefreshBridgeScriptAsync();
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "mpv.net auto-install failed.");
+            _logger.LogWarning(ex, "mpv auto-install failed.");
             System.Windows.MessageBox.Show(
-                $"Не удалось скачать плеер mpv.net:\n{ex.Message}\n\nВы можете выбрать любой установленный плеер (VLC, PotPlayer, MPC-HC) в Настройках.",
+                $"Не удалось скачать MPV:\n{ex.Message}\n\nВы можете выбрать любой установленный плеер (VLC, PotPlayer, MPC-HC) в Настройках.",
                 "LampaBox",
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
@@ -579,9 +833,10 @@ public partial class MainWindow : Window
         var state = _torrServerManager.CurrentState;
         if (state.Status is TorrServerStatus.Running or TorrServerStatus.ExternalRunning)
         {
-            Process.Start(new ProcessStartInfo($"http://127.0.0.1:{state.Port}") { UseShellExecute = true });
+            var url = LocalWebBridgeProxy.GetEffectiveTorrServerBaseUrl(_settings);
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
         }
-        else if (state.Status == TorrServerStatus.MissingBinary)
+        else if (state.Status == TorrServerStatus.MissingBinary && _settings.TorrServerMode == TorrServerMode.LocalManaged)
         {
             InstallTorrServerButton_Click(sender, e);
         }
@@ -599,11 +854,14 @@ public partial class MainWindow : Window
         }
 
         var tag = item.Tag as string;
-        _settings.PlayerMode = tag == "Web"
-            ? PlayerMode.BuiltInWeb
-            : string.IsNullOrWhiteSpace(_settings.CustomPlayerPath)
+        _settings.PlayerMode = tag switch
+        {
+            "Web" => PlayerMode.BuiltInWeb,
+            "External" => string.IsNullOrWhiteSpace(_settings.CustomPlayerPath)
                 ? PlayerMode.ExternalMpv
-                : PlayerMode.ExternalCustom;
+                : PlayerMode.ExternalCustom,
+            _ => PlayerMode.EmbeddedMpv
+        };
 
         await _settingsStore.SaveAsync(_settings);
         await InjectOrRefreshBridgeScriptAsync();
@@ -612,6 +870,7 @@ public partial class MainWindow : Window
 
     private void HomeButton_Click(object sender, RoutedEventArgs e)
     {
+        StopEmbeddedMpv();
         LampaWebView.CoreWebView2?.Navigate(_settings.LampaUrl);
     }
 
@@ -628,13 +887,15 @@ public partial class MainWindow : Window
     private async void SettingsButton_Click(object sender, RoutedEventArgs e)
     {
         var detectedPlayers = _playerLauncher.DiscoverInstalledPlayers();
-        var dialog = new SettingsWindow(_settings, detectedPlayers, _installer, _updateService)
+        var dialog = new SettingsWindow(_settings, detectedPlayers, _installer, _updateService, _torrServerClient)
         {
             Owner = this
         };
 
         if (dialog.ShowDialog() == true)
         {
+            var oldMode = _settings.TorrServerMode;
+            var oldRemote = _settings.RemoteTorrServerUrl;
             var oldPort = _settings.TorrServerPort;
             var oldExe = _settings.TorrServerExecutablePath;
             var oldRam = _settings.UseRamCache;
@@ -644,15 +905,18 @@ public partial class MainWindow : Window
             _settings = dialog.UpdatedSettings;
             await _settingsStore.SaveAsync(_settings);
 
+            _gamepadNavigator.IsEnabled = _settings.EnableGamepadNavigation;
             SyncTopBarControls();
-            await InjectOrRefreshBridgeScriptAsync();
+            await InjectOrRefreshBridgeScriptAsync(forceApplyNow: dialog.ApplyConfigToLampaNow);
 
-            var torrChanged = oldPort != _settings.TorrServerPort ||
+            var torrChanged = oldMode != _settings.TorrServerMode ||
+                              !string.Equals(oldRemote, _settings.RemoteTorrServerUrl, StringComparison.OrdinalIgnoreCase) ||
+                              oldPort != _settings.TorrServerPort ||
                               !string.Equals(oldExe, _settings.TorrServerExecutablePath, StringComparison.OrdinalIgnoreCase) ||
                               oldRam != _settings.UseRamCache ||
                               oldCacheMb != _settings.RamCacheMb;
 
-            var shouldStartTorr = _settings.AutoStartTorrServer &&
+            var shouldStartTorr = (_settings.AutoStartTorrServer || _settings.TorrServerMode == TorrServerMode.RemoteUrl) &&
                                 (torrChanged || _torrServerManager.CurrentState.Status == TorrServerStatus.Stopped);
 
             if (shouldStartTorr)
@@ -668,7 +932,7 @@ public partial class MainWindow : Window
             {
                 LampaWebView.CoreWebView2?.Navigate(_settings.LampaUrl);
             }
-            else
+            else if (!dialog.ApplyConfigToLampaNow)
             {
                 LampaWebView.CoreWebView2?.Reload();
             }
@@ -692,10 +956,18 @@ public partial class MainWindow : Window
             SetFullscreen(!_isFullscreen);
             e.Handled = true;
         }
-        else if (e.Key == Key.Escape && _isFullscreen)
+        else if (e.Key == Key.Escape)
         {
-            SetFullscreen(false);
-            e.Handled = true;
+            if (EmbeddedPlayerOverlay.Visibility == Visibility.Visible)
+            {
+                StopEmbeddedMpv();
+                e.Handled = true;
+            }
+            else if (_isFullscreen)
+            {
+                SetFullscreen(false);
+                e.Handled = true;
+            }
         }
     }
 
@@ -791,6 +1063,11 @@ public partial class MainWindow : Window
             }
             return;
         }
+
+        _statsTimer.Stop();
+        _gamepadNavigator.Dispose();
+        StopEmbeddedMpv();
+        PowerManager.SetKeepAwake(false);
 
         if (_trayIcon is not null)
         {
