@@ -8,15 +8,23 @@ namespace LampaBox.Core.Bridge;
 /// </summary>
 public static class LampaBridgeScript
 {
-    public static string BuildInitializationScript(AppSettings settings, bool hasExternalPlayer)
+    public static string BuildInitializationScript(AppSettings settings, bool hasExternalPlayer, bool useVirtualBridge = true)
     {
+        var torrServerUrl = useVirtualBridge
+            ? LocalWebBridgeProxy.TorrServerVirtualOrigin
+            : $"http://127.0.0.1:{settings.TorrServerPort}";
+
+        var parserUrl = useVirtualBridge && !string.IsNullOrWhiteSpace(settings.ParserUrl)
+            ? LocalWebBridgeProxy.ParserVirtualOrigin
+            : settings.ParserUrl;
+
         var config = new
         {
             autoConfigure = settings.AutoConfigureLampa,
-            torrServerUrl = $"http://127.0.0.1:{settings.TorrServerPort}",
+            torrServerUrl,
             parserEnabled = settings.ParserEnabled,
             parserType = settings.ParserType,
-            parserUrl = settings.ParserUrl,
+            parserUrl,
             parserApiKey = settings.ParserApiKey ?? string.Empty,
             interceptPlayer = hasExternalPlayer && settings.PlayerMode != PlayerMode.BuiltInWeb
         };

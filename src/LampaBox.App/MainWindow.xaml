@@ -227,12 +227,12 @@
                                FontSize="13"
                                Margin="0,0,0,18" />
                     <WrapPanel Orientation="Horizontal">
-                        <Button Content="Открыть bylampa.online"
-                                Click="SwitchToBylampaButton_Click"
-                                Style="{StaticResource PrimaryButtonStyle}"
-                                Margin="0,0,8,8" />
                         <Button Content="Открыть cf.lampa.mx"
                                 Click="SwitchToCfLampaButton_Click"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Margin="0,0,8,8" />
+                        <Button Content="Открыть bylampa.online (HTTP)"
+                                Click="SwitchToBylampaButton_Click"
                                 Style="{StaticResource ToolbarButtonStyle}"
                                 Margin="0,0,8,8" />
                         <Button Content="Повторить"

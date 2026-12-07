@@ -40,12 +40,12 @@
                 <TextBlock Text="Интерфейс Lampa" FontSize="15" FontWeight="Bold" Margin="0,0,0,8" />
                 <Border Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,16">
                     <StackPanel>
-                        <TextBlock Text="Адрес Lampa (по умолчанию https://bylampa.online)" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,4" />
+                        <TextBlock Text="Адрес Lampa (рекомендуется https://cf.lampa.mx)" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,4" />
                         <TextBox x:Name="LampaUrlBox" Margin="0,0,0,8" />
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                             <TextBlock Text="Быстрый выбор:" FontSize="11" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                            <Button Content="bylampa.online" Tag="https://bylampa.online" Click="MirrorPreset_Click" Style="{StaticResource ToolbarButtonStyle}" Padding="8,3" Margin="0,0,6,0" />
                             <Button Content="cf.lampa.mx" Tag="https://cf.lampa.mx" Click="MirrorPreset_Click" Style="{StaticResource ToolbarButtonStyle}" Padding="8,3" Margin="0,0,6,0" />
+                            <Button Content="bylampa (HTTP)" Tag="http://bylampa.online" Click="MirrorPreset_Click" Style="{StaticResource ToolbarButtonStyle}" Padding="8,3" Margin="0,0,6,0" />
                             <Button Content="lampa.mx" Tag="https://lampa.mx" Click="MirrorPreset_Click" Style="{StaticResource ToolbarButtonStyle}" Padding="8,3" />
                         </StackPanel>
                         <CheckBox x:Name="AutoConfigureLampaCheck" Content="Автоматически подставлять TorrServer и Парсер в Lampa" />
@@ -99,8 +99,13 @@
                 <Border Background="{StaticResource BgSurface}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,16">
                     <StackPanel>
                         <CheckBox x:Name="ParserEnabledCheck" Content="Включить поиск торрентов (парсер)" />
-                        <TextBlock Text="Адрес парсера (например https://jacred.xyz или http://127.0.0.1:9117)" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,6,0,4" />
+                        <TextBlock Text="Адрес парсера (например https://jr.maxvol.pro или http://127.0.0.1:9117)" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,6,0,4" />
                         <TextBox x:Name="ParserUrlBox" Margin="0,0,0,8" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <TextBlock Text="Быстрый выбор:" FontSize="11" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <Button Content="jr.maxvol.pro" Tag="https://jr.maxvol.pro" Click="ParserPreset_Click" Style="{StaticResource ToolbarButtonStyle}" Padding="8,3" Margin="0,0,6,0" />
+                            <Button Content="Локальный Jackett" Tag="http://127.0.0.1:9117" Click="ParserPreset_Click" Style="{StaticResource ToolbarButtonStyle}" Padding="8,3" />
+                        </StackPanel>
                         <TextBlock Text="API-ключ (нужен только для своего Jackett, для JacRed оставить пустым)" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,4" />
                         <TextBox x:Name="ParserApiKeyBox" />
                     </StackPanel>

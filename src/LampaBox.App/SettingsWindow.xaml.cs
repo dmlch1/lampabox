@@ -71,6 +71,14 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private void ParserPreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button btn && btn.Tag is string url)
+        {
+            ParserUrlBox.Text = url;
+        }
+    }
+
     private void PlayerModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         UpdateCustomPathEnabledState();
@@ -180,7 +188,7 @@ public partial class SettingsWindow : Window
             TorrServerExecutablePath = string.IsNullOrWhiteSpace(TorrServerPathBox.Text) ? null : TorrServerPathBox.Text.Trim(),
             ParserEnabled = ParserEnabledCheck.IsChecked == true,
             ParserType = "jackett",
-            ParserUrl = string.IsNullOrWhiteSpace(ParserUrlBox.Text) ? "https://jacred.xyz" : ParserUrlBox.Text.Trim(),
+            ParserUrl = string.IsNullOrWhiteSpace(ParserUrlBox.Text) ? AppSettings.DefaultParserUrl : ParserUrlBox.Text.Trim(),
             ParserApiKey = string.IsNullOrWhiteSpace(ParserApiKeyBox.Text) ? null : ParserApiKeyBox.Text.Trim(),
             PlayerMode = mode,
             CustomPlayerPath = string.IsNullOrWhiteSpace(CustomPlayerPathBox.Text) ? null : CustomPlayerPathBox.Text.Trim(),

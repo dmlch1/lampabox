@@ -26,8 +26,9 @@ public enum PlayerMode
 /// </summary>
 public sealed class AppSettings
 {
-    public const string DefaultLampaUrl = "https://bylampa.online";
-    public const int CurrentConfigVersion = 2;
+    public const string DefaultLampaUrl = "https://cf.lampa.mx";
+    public const string DefaultParserUrl = "https://jr.maxvol.pro";
+    public const int CurrentConfigVersion = 3;
 
     public int ConfigVersion { get; set; }
     public string LampaUrl { get; set; } = DefaultLampaUrl;
@@ -44,7 +45,7 @@ public sealed class AppSettings
     public bool AutoConfigureLampa { get; set; } = true;
     public bool ParserEnabled { get; set; } = true;
     public string ParserType { get; set; } = "jackett";
-    public string ParserUrl { get; set; } = "https://jacred.xyz";
+    public string ParserUrl { get; set; } = DefaultParserUrl;
     public string? ParserApiKey { get; set; }
 
     public PlayerMode PlayerMode { get; set; } = PlayerMode.ExternalMpv;

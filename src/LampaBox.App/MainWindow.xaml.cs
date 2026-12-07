@@ -23,6 +23,7 @@ public partial class MainWindow : Window
     private readonly TorrServerManager _torrServerManager;
     private readonly GitHubReleaseInstaller _installer;
     private readonly AppUpdateService _updateService;
+    private readonly LocalWebBridgeProxy _bridgeProxy;
     private readonly PlayerLauncher _playerLauncher;
     private readonly ILogger<MainWindow> _logger;
 
@@ -41,6 +42,7 @@ public partial class MainWindow : Window
         TorrServerManager torrServerManager,
         GitHubReleaseInstaller installer,
         AppUpdateService updateService,
+        LocalWebBridgeProxy bridgeProxy,
         PlayerLauncher playerLauncher,
         ILogger<MainWindow> logger)
     {
@@ -51,6 +53,7 @@ public partial class MainWindow : Window
         _torrServerManager = torrServerManager;
         _installer = installer;
         _updateService = updateService;
+        _bridgeProxy = bridgeProxy;
         _playerLauncher = playerLauncher;
         _logger = logger;
 
@@ -166,6 +169,9 @@ public partial class MainWindow : Window
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.AreDevToolsEnabled = true;
 
+            core.AddWebResourceRequestedFilter($"{LocalWebBridgeProxy.TorrServerVirtualOrigin}/*", CoreWebView2WebResourceContext.All);
+            core.AddWebResourceRequestedFilter($"{LocalWebBridgeProxy.ParserVirtualOrigin}/*", CoreWebView2WebResourceContext.All);
+            core.WebResourceRequested += CoreWebView2_WebResourceRequested;
             core.WebMessageReceived += CoreWebView2_WebMessageReceived;
             core.NewWindowRequested += CoreWebView2_NewWindowRequested;
             core.NavigationStarting += (_, _) => Dispatcher.InvokeAsync(() => NavigationErrorOverlay.Visibility = Visibility.Collapsed);
@@ -228,8 +234,9 @@ public partial class MainWindow : Window
 
                 if (!string.IsNullOrWhiteSpace(url))
                 {
+                    var directUrl = LocalWebBridgeProxy.RewriteVirtualStreamUrlForPlayer(url, _settings.TorrServerPort);
                     var launched = await _playerLauncher.LaunchAsync(
-                        new PlayMediaRequest(url, title ?? "LampaBox", startSeconds, timelineHash),
+                        new PlayMediaRequest(directUrl, title ?? "LampaBox", startSeconds, timelineHash),
                         _settings);
 
                     if (!launched)
@@ -244,6 +251,52 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to process WebView2 message.");
+        }
+    }
+
+    private async void CoreWebView2_WebResourceRequested(object? sender, CoreWebView2WebResourceRequestedEventArgs args)
+    {
+        if (!LocalWebBridgeProxy.IsVirtualBridgeUrl(args.Request.Uri))
+        {
+            return;
+        }
+
+        using var deferral = args.GetDeferral();
+        try
+        {
+            var headers = new List<KeyValuePair<string, string>>();
+            foreach (var header in args.Request.Headers)
+            {
+                headers.Add(new KeyValuePair<string, string>(header.Key, header.Value));
+            }
+
+            var proxied = await _bridgeProxy.ForwardAsync(
+                args.Request.Method,
+                args.Request.Uri,
+                headers,
+                args.Request.Content,
+                _settings);
+
+            if (proxied is not null && LampaWebView.CoreWebView2 is not null)
+            {
+                args.Response = LampaWebView.CoreWebView2.Environment.CreateWebResourceResponse(
+                    proxied.ContentStream,
+                    proxied.StatusCode,
+                    proxied.ReasonPhrase,
+                    proxied.RawHeaders);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Bridge proxy request failed for {Uri}", args.Request.Uri);
+            if (LampaWebView.CoreWebView2 is not null)
+            {
+                args.Response = LampaWebView.CoreWebView2.Environment.CreateWebResourceResponse(
+                    System.IO.Stream.Null,
+                    502,
+                    "Bad Gateway",
+                    "Access-Control-Allow-Origin: *\r\nContent-Type: text/plain\r\n");
+            }
         }
     }
 
@@ -263,7 +316,7 @@ public partial class MainWindow : Window
 
     private async void SwitchToBylampaButton_Click(object sender, RoutedEventArgs e)
     {
-        await SwitchMirrorAsync("https://bylampa.online");
+        await SwitchMirrorAsync("http://bylampa.online");
     }
 
     private async void SwitchToCfLampaButton_Click(object sender, RoutedEventArgs e)

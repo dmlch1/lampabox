@@ -77,13 +77,26 @@ public sealed class JsonSettingsStore : ISettingsStore
 
     private static AppSettings Normalize(AppSettings settings)
     {
+        var trimmedLampa = settings.LampaUrl?.Trim().TrimEnd('/') ?? string.Empty;
         if (settings.ConfigVersion < AppSettings.CurrentConfigVersion &&
-            (string.IsNullOrWhiteSpace(settings.LampaUrl) ||
-             settings.LampaUrl.Trim().TrimEnd('/').Equals("https://lampa.mx", StringComparison.OrdinalIgnoreCase) ||
-             settings.LampaUrl.Trim().TrimEnd('/').Equals("http://lampa.mx", StringComparison.OrdinalIgnoreCase)))
+            (string.IsNullOrWhiteSpace(trimmedLampa) ||
+             trimmedLampa.Equals("https://lampa.mx", StringComparison.OrdinalIgnoreCase) ||
+             trimmedLampa.Equals("http://lampa.mx", StringComparison.OrdinalIgnoreCase) ||
+             trimmedLampa.Equals("https://bylampa.online", StringComparison.OrdinalIgnoreCase)))
         {
             settings.LampaUrl = AppSettings.DefaultLampaUrl;
         }
+
+        var trimmedParser = settings.ParserUrl?.Trim().TrimEnd('/') ?? string.Empty;
+        if (settings.ConfigVersion < AppSettings.CurrentConfigVersion &&
+            (string.IsNullOrWhiteSpace(trimmedParser) ||
+             trimmedParser.Equals("https://jacred.xyz", StringComparison.OrdinalIgnoreCase) ||
+             trimmedParser.Equals("http://jacred.xyz", StringComparison.OrdinalIgnoreCase) ||
+             trimmedParser.Equals("https://jac.red", StringComparison.OrdinalIgnoreCase)))
+        {
+            settings.ParserUrl = AppSettings.DefaultParserUrl;
+        }
+
         settings.ConfigVersion = AppSettings.CurrentConfigVersion;
 
         if (string.IsNullOrWhiteSpace(settings.LampaUrl) ||
@@ -109,7 +122,7 @@ public sealed class JsonSettingsStore : ISettingsStore
 
         if (string.IsNullOrWhiteSpace(settings.ParserUrl))
         {
-            settings.ParserUrl = "https://jacred.xyz";
+            settings.ParserUrl = AppSettings.DefaultParserUrl;
         }
         else
         {

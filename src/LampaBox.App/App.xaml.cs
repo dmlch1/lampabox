@@ -3,6 +3,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Windows;
 using LampaBox.App.Native;
+using LampaBox.Core.Bridge;
 using LampaBox.Core.Models;
 using LampaBox.Core.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -63,6 +64,7 @@ public partial class App : System.Windows.Application
         services.AddSingleton<ITorrServerClient, TorrServerClient>();
         services.AddSingleton<GitHubReleaseInstaller>();
         services.AddSingleton<AppUpdateService>();
+        services.AddSingleton<LocalWebBridgeProxy>();
         services.AddSingleton<PlayerLauncher>();
         services.AddSingleton(sp => new TorrServerManager(
             sp.GetRequiredService<AppPaths>(),

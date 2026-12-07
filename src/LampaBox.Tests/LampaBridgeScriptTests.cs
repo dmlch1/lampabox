@@ -7,31 +7,39 @@ namespace LampaBox.Tests;
 public sealed class LampaBridgeScriptTests
 {
     [Fact]
-    public void BuildInitializationScript_EmbedsSettingsAndPlayerMode()
+    public void BuildInitializationScript_UsesVirtualHttpsBridgeByDefault()
     {
         var settings = new AppSettings
         {
             TorrServerPort = 8095,
             ParserEnabled = true,
-            ParserUrl = "https://jacred.xyz",
+            ParserUrl = "https://jr.maxvol.pro",
             PlayerMode = PlayerMode.ExternalMpv
         };
 
         var script = LampaBridgeScript.BuildInitializationScript(settings, hasExternalPlayer: true);
 
-        Assert.Contains("http://127.0.0.1:8095", script);
-        Assert.Contains("https://jacred.xyz", script);
+        Assert.Contains(LocalWebBridgeProxy.TorrServerVirtualOrigin, script);
+        Assert.Contains(LocalWebBridgeProxy.ParserVirtualOrigin, script);
         Assert.Contains("\"interceptPlayer\":true", script);
         Assert.Contains("window.chrome.webview.postMessage", script);
     }
 
     [Fact]
-    public void BuildInitializationScript_DisablesInterceptForBuiltInWebPlayer()
+    public void BuildInitializationScript_UsesDirectUrlsWhenVirtualBridgeDisabled()
     {
-        var settings = new AppSettings { PlayerMode = PlayerMode.BuiltInWeb };
+        var settings = new AppSettings
+        {
+            TorrServerPort = 8095,
+            ParserEnabled = true,
+            ParserUrl = "https://jr.maxvol.pro",
+            PlayerMode = PlayerMode.BuiltInWeb
+        };
 
-        var script = LampaBridgeScript.BuildInitializationScript(settings, hasExternalPlayer: true);
+        var script = LampaBridgeScript.BuildInitializationScript(settings, hasExternalPlayer: true, useVirtualBridge: false);
 
+        Assert.Contains("http://127.0.0.1:8095", script);
+        Assert.Contains("https://jr.maxvol.pro", script);
         Assert.Contains("\"interceptPlayer\":false", script);
     }
 }
