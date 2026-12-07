@@ -43,6 +43,8 @@ public partial class MainWindow : Window
     private Process? _embeddedMpvProcess;
     private string? _embeddedMpvPipeName;
     private bool _isExternalPlaybackActive;
+    private bool _isPollingStats;
+    private PlaybackProgressUpdate? _pendingPlaybackProgress;
 
     public MainWindow(
         AppPaths paths,
@@ -76,7 +78,7 @@ public partial class MainWindow : Window
         _torrServerManager.StateChanged += TorrServerManager_StateChanged;
         _playerLauncher.ProgressUpdated += PlayerLauncher_ProgressUpdated;
 
-        _statsTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
+        _statsTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _statsTimer.Tick += StatsTimer_Tick;
 
         _gamepadNavigator = new GamepadNavigator(this)
@@ -85,6 +87,7 @@ public partial class MainWindow : Window
         };
 
         Loaded += MainWindow_Loaded;
+        StateChanged += MainWindow_StateChanged;
         Closing += MainWindow_Closing;
     }
 
@@ -105,52 +108,93 @@ public partial class MainWindow : Window
 
     private async Task InitializeBackendAndWebViewAsync()
     {
-        if (_settings.AutoStartTorrServer || _settings.TorrServerMode == TorrServerMode.RemoteUrl)
-        {
-            await _torrServerManager.StartAsync(_settings);
-        }
-        else
+        var torrTask = _settings.AutoStartTorrServer || _settings.TorrServerMode == TorrServerMode.RemoteUrl
+            ? _torrServerManager.StartAsync(_settings)
+            : Task.CompletedTask;
+
+        if (!_settings.AutoStartTorrServer && _settings.TorrServerMode != TorrServerMode.RemoteUrl)
         {
             UpdateTorrServerIndicator(_torrServerManager.CurrentState);
         }
 
-        if (_settings.AutoSwitchDeadMirror)
-        {
-            var mirrorCheck = await _healthChecker.ResolveWorkingLampaMirrorAsync(_settings.LampaUrl);
-            if (mirrorCheck.Switched)
-            {
-                _settings.LampaUrl = mirrorCheck.SelectedUrl;
-                await _settingsStore.SaveAsync(_settings);
-                SyncTopBarControls();
-            }
-        }
-
+        var webViewTask = InitializeWebViewAsync();
         UpdateSetupBanner();
         _ = CheckAndStageAppUpdateAsync();
-        await InitializeWebViewAsync();
+
+        if (_settings.AutoSwitchDeadMirror)
+        {
+            _ = CheckDeadMirrorInBackgroundAsync(webViewTask);
+        }
+
+        await Task.WhenAll(torrTask, webViewTask);
+        UpdateSetupBanner();
+    }
+
+    private async Task CheckDeadMirrorInBackgroundAsync(Task webViewTask)
+    {
+        try
+        {
+            var mirrorCheck = await _healthChecker.ResolveWorkingLampaMirrorAsync(_settings.LampaUrl);
+            if (!mirrorCheck.Switched)
+            {
+                return;
+            }
+
+            _settings.LampaUrl = mirrorCheck.SelectedUrl;
+            await _settingsStore.SaveAsync(_settings);
+            await webViewTask;
+
+            await Dispatcher.InvokeAsync(() =>
+            {
+                SyncTopBarControls();
+                NavigationErrorOverlay.Visibility = Visibility.Collapsed;
+                LampaWebView.CoreWebView2?.Navigate(_settings.LampaUrl);
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Background Lampa mirror check skipped.");
+        }
     }
 
     private async void StatsTimer_Tick(object? sender, EventArgs e)
     {
+        if (_isPollingStats || !IsVisible || WindowState == WindowState.Minimized)
+        {
+            return;
+        }
+
         var state = _torrServerManager.CurrentState;
         if (state.Status is not (TorrServerStatus.Running or TorrServerStatus.ExternalRunning))
         {
             ClearTorrServerCacheButton.Visibility = Visibility.Collapsed;
+            _statsTimer.Interval = TimeSpan.FromSeconds(8);
             return;
         }
 
-        ClearTorrServerCacheButton.Visibility = Visibility.Visible;
-        var baseUrl = LocalWebBridgeProxy.GetEffectiveTorrServerBaseUrl(_settings);
-        var stats = await _torrServerClient.GetStatsAsync(baseUrl);
+        _isPollingStats = true;
+        try
+        {
+            ClearTorrServerCacheButton.Visibility = Visibility.Visible;
+            var baseUrl = LocalWebBridgeProxy.GetEffectiveTorrServerBaseUrl(_settings);
+            var stats = await _torrServerClient.GetStatsAsync(baseUrl);
 
-        if (stats.ActiveCount > 0 && stats.DownloadSpeedBytesPerSec > 0)
-        {
-            var mbps = stats.DownloadSpeedBytesPerSec / (1024.0 * 1024.0);
-            TorrServerStatusText.Text = $"TorrServer • ↓ {mbps:F1} МБ/с • {stats.ActivePeers} пиров";
+            var nextText = stats.ActiveCount > 0 && stats.DownloadSpeedBytesPerSec > 0
+                ? $"TorrServer • ↓ {stats.DownloadSpeedBytesPerSec / (1024.0 * 1024.0):F1} МБ/с • {stats.ActivePeers} пиров"
+                : $"TorrServer: {state.Message}";
+
+            if (!string.Equals(TorrServerStatusText.Text, nextText, StringComparison.Ordinal))
+            {
+                TorrServerStatusText.Text = nextText;
+            }
+
+            _statsTimer.Interval = stats.ActiveCount > 0
+                ? TimeSpan.FromSeconds(3)
+                : TimeSpan.FromSeconds(8);
         }
-        else
+        finally
         {
-            TorrServerStatusText.Text = $"TorrServer: {state.Message}";
+            _isPollingStats = false;
         }
     }
 
@@ -235,8 +279,18 @@ public partial class MainWindow : Window
         try
         {
             _paths.EnsureDirectoriesExist();
+            var envOptions = new CoreWebView2EnvironmentOptions
+            {
+                AdditionalBrowserArguments =
+                    "--disk-cache-size=52428800 " +
+                    "--disable-background-networking " +
+                    "--disable-sync " +
+                    "--disable-domain-reliability " +
+                    "--disable-features=Translate,msWebOOUI,msPdfOOUI,OptimizationHints"
+            };
             var env = await CoreWebView2Environment.CreateAsync(
-                userDataFolder: _paths.WebView2ProfileDirectory);
+                userDataFolder: _paths.WebView2ProfileDirectory,
+                options: envOptions);
 
             await LampaWebView.EnsureCoreWebView2Async(env);
 
@@ -247,6 +301,9 @@ public partial class MainWindow : Window
             core.Settings.IsPinchZoomEnabled = false;
             core.Settings.IsZoomControlEnabled = false;
             core.Settings.IsSwipeNavigationEnabled = false;
+            core.Settings.IsBuiltInErrorPageEnabled = false;
+            core.Settings.IsGeneralAutofillEnabled = false;
+            core.Settings.IsPasswordAutosaveEnabled = false;
 
             core.AddWebResourceRequestedFilter($"{LocalWebBridgeProxy.TorrServerVirtualOrigin}/*", CoreWebView2WebResourceContext.All);
             core.AddWebResourceRequestedFilter($"{LocalWebBridgeProxy.ParserVirtualOrigin}/*", CoreWebView2WebResourceContext.All);
@@ -383,6 +440,7 @@ public partial class MainWindow : Window
                         {
                             _isExternalPlaybackActive = true;
                             UpdateKeepAwakeState();
+                            UpdateWebViewMemoryState();
                         }
                     }
 
@@ -460,6 +518,8 @@ public partial class MainWindow : Window
         _embeddedMpvProcess = proc;
         _embeddedMpvPipeName = pipeName;
         UpdateKeepAwakeState();
+        LampaWebView.Visibility = Visibility.Hidden;
+        _ = SuspendWebViewAsync();
 
         _playerLauncher.MonitorMpvProcess(proc, pipeName, request.TimelineHash);
         return true;
@@ -488,7 +548,10 @@ public partial class MainWindow : Window
 
         EmbeddedPlayerOverlay.Visibility = Visibility.Collapsed;
         NextEpisodeButton.Visibility = Visibility.Collapsed;
+        LampaWebView.Visibility = Visibility.Visible;
         UpdateKeepAwakeState();
+        UpdateWebViewMemoryState();
+        _ = FlushPendingProgressAsync();
         LampaWebView.Focus();
     }
 
@@ -529,7 +592,9 @@ public partial class MainWindow : Window
             }
 
             System.IO.MemoryStream? bufferedBody = null;
-            if (args.Request.Content is { } reqContent)
+            if (!args.Request.Method.Equals("GET", StringComparison.OrdinalIgnoreCase) &&
+                !args.Request.Method.Equals("HEAD", StringComparison.OrdinalIgnoreCase) &&
+                args.Request.Content is { } reqContent)
             {
                 bufferedBody = new System.IO.MemoryStream();
                 reqContent.CopyTo(bufferedBody);
@@ -623,37 +688,99 @@ public partial class MainWindow : Window
     {
         Dispatcher.InvokeAsync(async () =>
         {
+            _pendingPlaybackProgress = update;
+
             if (update.Ended)
             {
                 _isExternalPlaybackActive = false;
                 if (_embeddedMpvProcess is not null)
                 {
                     StopEmbeddedMpv();
+                    return;
                 }
-                else
-                {
-                    UpdateKeepAwakeState();
-                }
+
+                UpdateKeepAwakeState();
+                UpdateWebViewMemoryState();
             }
 
-            if (LampaWebView.CoreWebView2 is null)
+            var core = LampaWebView.CoreWebView2;
+            if (core is null || (core.IsSuspended && !update.Ended))
             {
                 return;
             }
 
-            var hashJson = JsonSerializer.Serialize(update.TimelineHash ?? string.Empty);
-            var js = FormattableString.Invariant(
-                $"if (window.__lampaBoxUpdateProgress) window.__lampaBoxUpdateProgress({hashJson}, {update.TimeSeconds:F1}, {update.DurationSeconds:F1}, {(update.Ended ? "true" : "false")});");
+            if (core.IsSuspended)
+            {
+                core.Resume();
+            }
 
-            try
-            {
-                await LampaWebView.CoreWebView2.ExecuteScriptAsync(js);
-            }
-            catch
-            {
-                // Ignore if page is navigating
-            }
+            await FlushPendingProgressAsync();
         });
+    }
+
+    private async Task FlushPendingProgressAsync()
+    {
+        var update = _pendingPlaybackProgress;
+        if (update is null || LampaWebView.CoreWebView2 is null || LampaWebView.CoreWebView2.IsSuspended)
+        {
+            return;
+        }
+
+        _pendingPlaybackProgress = null;
+        var hashJson = JsonSerializer.Serialize(update.TimelineHash ?? string.Empty);
+        var js = FormattableString.Invariant(
+            $"if (window.__lampaBoxUpdateProgress) window.__lampaBoxUpdateProgress({hashJson}, {update.TimeSeconds:F1}, {update.DurationSeconds:F1}, {(update.Ended ? "true" : "false")});");
+
+        try
+        {
+            await LampaWebView.CoreWebView2.ExecuteScriptAsync(js);
+        }
+        catch
+        {
+            // Ignore if page is navigating
+        }
+    }
+
+    private void MainWindow_StateChanged(object? sender, EventArgs e)
+    {
+        UpdateWebViewMemoryState();
+    }
+
+    private void UpdateWebViewMemoryState()
+    {
+        var core = LampaWebView.CoreWebView2;
+        if (core is null)
+        {
+            return;
+        }
+
+        var useLowMemory = !IsVisible ||
+                           WindowState == WindowState.Minimized ||
+                           _embeddedMpvProcess is { HasExited: false } ||
+                           _isExternalPlaybackActive;
+
+        core.MemoryUsageTargetLevel = useLowMemory
+            ? CoreWebView2MemoryUsageTargetLevel.Low
+            : CoreWebView2MemoryUsageTargetLevel.Normal;
+    }
+
+    private async Task SuspendWebViewAsync()
+    {
+        try
+        {
+            var core = LampaWebView.CoreWebView2;
+            if (core is null || core.IsSuspended || LampaWebView.Visibility == Visibility.Visible)
+            {
+                return;
+            }
+
+            core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low;
+            await core.TrySuspendAsync();
+        }
+        catch
+        {
+            // Ignore transient suspend state errors
+        }
     }
 
     private void TorrServerManager_StateChanged(object? sender, TorrServerState state)
@@ -804,6 +931,7 @@ public partial class MainWindow : Window
         try
         {
             await _installer.InstallLatestMpvAsync(progress);
+            _playerLauncher.InvalidateDiscoveryCache();
             await InjectOrRefreshBridgeScriptAsync();
         }
         catch (Exception ex)
@@ -886,7 +1014,7 @@ public partial class MainWindow : Window
 
     private async void SettingsButton_Click(object sender, RoutedEventArgs e)
     {
-        var detectedPlayers = _playerLauncher.DiscoverInstalledPlayers();
+        var detectedPlayers = _playerLauncher.DiscoverInstalledPlayers(forceRefresh: true);
         var dialog = new SettingsWindow(_settings, detectedPlayers, _installer, _updateService, _torrServerClient)
         {
             Owner = this
@@ -906,6 +1034,7 @@ public partial class MainWindow : Window
             await _settingsStore.SaveAsync(_settings);
 
             _gamepadNavigator.IsEnabled = _settings.EnableGamepadNavigation;
+            _playerLauncher.InvalidateDiscoveryCache();
             SyncTopBarControls();
             await InjectOrRefreshBridgeScriptAsync(forceApplyNow: dialog.ApplyConfigToLampaNow);
 
@@ -1036,9 +1165,11 @@ public partial class MainWindow : Window
 
     private void RestoreFromTray()
     {
+        LampaWebView.Visibility = Visibility.Visible;
         Show();
         WindowState = WindowState.Normal;
         Activate();
+        UpdateWebViewMemoryState();
         if (_trayIcon is not null)
         {
             _trayIcon.Visible = false;
@@ -1056,7 +1187,9 @@ public partial class MainWindow : Window
         if (!_allowClose && _settings.MinimizeToTrayOnClose)
         {
             e.Cancel = true;
+            LampaWebView.Visibility = Visibility.Hidden;
             Hide();
+            _ = SuspendWebViewAsync();
             if (_trayIcon is not null)
             {
                 _trayIcon.Visible = true;
@@ -1068,6 +1201,15 @@ public partial class MainWindow : Window
         _gamepadNavigator.Dispose();
         StopEmbeddedMpv();
         PowerManager.SetKeepAwake(false);
+
+        try
+        {
+            LampaWebView.Dispose();
+        }
+        catch
+        {
+            // Ignore disposal errors on shutdown
+        }
 
         if (_trayIcon is not null)
         {

@@ -59,7 +59,17 @@ public partial class App : System.Windows.Application
             builder.AddSerilog(dispose: true);
         });
 
-        services.AddSingleton(new HttpClient { Timeout = TimeSpan.FromMinutes(10) });
+        var socketsHandler = new SocketsHttpHandler
+        {
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2),
+            ConnectTimeout = TimeSpan.FromSeconds(8),
+            MaxConnectionsPerServer = 16
+        };
+        services.AddSingleton(new HttpClient(socketsHandler, disposeHandler: true)
+        {
+            Timeout = TimeSpan.FromMinutes(10)
+        });
         services.AddSingleton<ISettingsStore, JsonSettingsStore>();
         services.AddSingleton<ITorrServerClient, TorrServerClient>();
         services.AddSingleton<EndpointHealthChecker>();

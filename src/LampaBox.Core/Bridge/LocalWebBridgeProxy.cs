@@ -193,19 +193,29 @@ public sealed class LocalWebBridgeProxy
             }
         }
 
+        var isMediaStream = upstreamUri.AbsolutePath.StartsWith("/stream", StringComparison.OrdinalIgnoreCase);
+
+        using var apiTimeoutCts = isMediaStream
+            ? null
+            : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        apiTimeoutCts?.CancelAfter(TimeSpan.FromSeconds(25));
+        var effectiveCt = apiTimeoutCts?.Token ?? cancellationToken;
+
         var response = await _httpClient
-            .SendAsync(upstreamReq, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            .SendAsync(upstreamReq, HttpCompletionOption.ResponseHeadersRead, effectiveCt)
             .ConfigureAwait(false);
 
         var contentType = response.Content.Headers.ContentType?.ToString() ?? "application/octet-stream";
         var contentLength = response.Content.Headers.ContentLength;
         var headersText = BuildResponseHeaders(response, contentType, requestOrigin);
-        var isMediaStream = upstreamUri.AbsolutePath.StartsWith("/stream", StringComparison.OrdinalIgnoreCase);
 
         if (!isMediaStream)
         {
-            var ms = new MemoryStream();
-            await response.Content.CopyToAsync(ms, cancellationToken).ConfigureAwait(false);
+            var initialCapacity = contentLength is > 0 and <= 16 * 1024 * 1024
+                ? (int)contentLength.Value
+                : 4096;
+            var ms = new MemoryStream(initialCapacity);
+            await response.Content.CopyToAsync(ms, effectiveCt).ConfigureAwait(false);
             ms.Position = 0;
             response.Dispose();
             return new ProxyResponseData(
@@ -215,7 +225,7 @@ public sealed class LocalWebBridgeProxy
                 ms);
         }
 
-        var rawStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        var rawStream = await response.Content.ReadAsStreamAsync(effectiveCt).ConfigureAwait(false);
         var wrappedStream = new ResponseOwningStream(rawStream, response, contentLength);
 
         return new ProxyResponseData(

@@ -32,11 +32,23 @@ public sealed class PlayerLauncher
 {
     private readonly AppPaths _paths;
     private readonly ILogger<PlayerLauncher> _logger;
+    private readonly object _discoveryLock = new();
+    private IReadOnlyList<DetectedPlayer>? _cachedPlayers;
+    private DateTime _cacheExpiresUtc;
 
     public PlayerLauncher(AppPaths paths, ILogger<PlayerLauncher> logger)
     {
         _paths = paths;
         _logger = logger;
+    }
+
+    public void InvalidateDiscoveryCache()
+    {
+        lock (_discoveryLock)
+        {
+            _cachedPlayers = null;
+            _cacheExpiresUtc = DateTime.MinValue;
+        }
     }
 
     public event EventHandler<PlaybackProgressUpdate>? ProgressUpdated;
@@ -63,8 +75,19 @@ public sealed class PlayerLauncher
         return true;
     }
 
-    public IReadOnlyList<DetectedPlayer> DiscoverInstalledPlayers()
+    public IReadOnlyList<DetectedPlayer> DiscoverInstalledPlayers(bool forceRefresh = false)
     {
+        if (!forceRefresh)
+        {
+            lock (_discoveryLock)
+            {
+                if (_cachedPlayers is not null && DateTime.UtcNow < _cacheExpiresUtc)
+                {
+                    return _cachedPlayers;
+                }
+            }
+        }
+
         var winGetLinks = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Microsoft", "WinGet", "Links");
@@ -127,6 +150,12 @@ public sealed class PlayerLauncher
             }
         }
 
+        lock (_discoveryLock)
+        {
+            _cachedPlayers = found;
+            _cacheExpiresUtc = DateTime.UtcNow.AddSeconds(15);
+        }
+
         return found;
     }
 
@@ -147,6 +176,11 @@ public sealed class PlayerLauncher
             return new DetectedPlayer(Path.GetFileNameWithoutExtension(fileName), settings.CustomPlayerPath, isMpv);
         }
 
+        if (settings.PlayerMode == PlayerMode.EmbeddedMpv && ResolveEmbeddedMpv(settings) is { } embedded)
+        {
+            return embedded;
+        }
+
         var installed = DiscoverInstalledPlayers();
         return installed.FirstOrDefault(p => p.IsMpvCompatible) ?? installed.FirstOrDefault();
     }
@@ -156,6 +190,12 @@ public sealed class PlayerLauncher
         if (settings.PlayerMode != PlayerMode.EmbeddedMpv)
         {
             return null;
+        }
+
+        var managedMpv = Path.Combine(_paths.BinDirectory, "mpv", "mpv.exe");
+        if (File.Exists(managedMpv))
+        {
+            return new DetectedPlayer("mpv", managedMpv, true);
         }
 
         return DiscoverInstalledPlayers()
@@ -174,7 +214,7 @@ public sealed class PlayerLauncher
         {
             if (TryValidateStreamUrl(item.Url, out var safeUri) && safeUri is not null)
             {
-                validEntries.Add(new PlaylistItem(safeUri.AbsoluteUri, SanitizeTitle(item.Title)));
+                validEntries.Add(new PlaylistItem(NormalizePlayableUri(safeUri).AbsoluteUri, SanitizeTitle(item.Title)));
             }
         }
 
@@ -234,6 +274,9 @@ public sealed class PlayerLauncher
             }
 
             args.Add("--hwdec=auto-safe");
+            // Cap mpv demuxer RAM cache since TorrServer already buffers chunks locally.
+            args.Add("--demuxer-max-bytes=64MiB");
+            args.Add("--demuxer-max-back-bytes=16MiB");
             if (!string.IsNullOrWhiteSpace(safeTitle))
             {
                 args.Add($"--force-media-title={safeTitle}");
@@ -424,16 +467,18 @@ public sealed class PlayerLauncher
                 using var reader = new StreamReader(pipe, Encoding.UTF8, leaveOpen: true);
                 using var writer = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
 
+                double lastReportedPos = -10;
                 while (!ct.IsCancellationRequested && !process.HasExited && pipe.IsConnected)
                 {
                     var pos = await QueryMpvDoubleAsync(writer, reader, "time-pos", ct).ConfigureAwait(false);
                     var dur = await QueryMpvDoubleAsync(writer, reader, "duration", ct).ConfigureAwait(false);
-                    if (pos is > 0 && dur is > 0)
+                    if (pos is > 0 && dur is > 0 && Math.Abs(pos.Value - lastReportedPos) >= 3.0)
                     {
+                        lastReportedPos = pos.Value;
                         onProgress(pos.Value, dur.Value);
                     }
 
-                    await Task.Delay(2000, ct).ConfigureAwait(false);
+                    await Task.Delay(2500, ct).ConfigureAwait(false);
                 }
 
                 return;

@@ -9,6 +9,9 @@ namespace LampaBox.App.Native;
 /// </summary>
 internal sealed class GamepadNavigator : IDisposable
 {
+    private static readonly TimeSpan ActivePollInterval = TimeSpan.FromMilliseconds(55);
+    private static readonly TimeSpan IdlePollInterval = TimeSpan.FromMilliseconds(1500);
+
     private readonly Window _owner;
     private readonly DispatcherTimer _timer;
     private ushort _previousButtons;
@@ -20,7 +23,7 @@ internal sealed class GamepadNavigator : IDisposable
         _owner = owner;
         _timer = new DispatcherTimer(DispatcherPriority.Input)
         {
-            Interval = TimeSpan.FromMilliseconds(55)
+            Interval = IdlePollInterval
         };
         _timer.Tick += Timer_Tick;
     }
@@ -42,9 +45,14 @@ internal sealed class GamepadNavigator : IDisposable
 
     private void Timer_Tick(object? sender, EventArgs e)
     {
-        if (!IsEnabled || _xinputUnavailable || !_owner.IsActive)
+        if (!IsEnabled ||
+            _xinputUnavailable ||
+            !_owner.IsVisible ||
+            _owner.WindowState == WindowState.Minimized ||
+            !_owner.IsActive)
         {
             _previousButtons = 0;
+            SetPollInterval(IdlePollInterval);
             return;
         }
 
@@ -53,8 +61,11 @@ internal sealed class GamepadNavigator : IDisposable
             if (XInputGetState(0, out var state) != 0)
             {
                 _previousButtons = 0;
+                SetPollInterval(IdlePollInterval);
                 return;
             }
+
+            SetPollInterval(ActivePollInterval);
 
             var buttons = state.Gamepad.wButtons;
             var pressed = (ushort)(buttons & ~_previousButtons);
@@ -96,6 +107,14 @@ internal sealed class GamepadNavigator : IDisposable
         catch
         {
             // Ignore transient controller read errors
+        }
+    }
+
+    private void SetPollInterval(TimeSpan interval)
+    {
+        if (_timer.Interval != interval)
+        {
+            _timer.Interval = interval;
         }
     }
 

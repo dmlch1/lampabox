@@ -86,6 +86,42 @@ public sealed class PlayerLauncherTests
         var args = PlayerLauncher.BuildPlayerArguments(player, req, uri, fullscreen: false, ipcPipeName: null);
 
         Assert.Equal("http://127.0.0.1:8090/stream/Dune%202.mkv?link=abc&index=1&play", args[^1]);
+        Assert.Contains("--demuxer-max-bytes=64MiB", args);
+        Assert.Contains("--demuxer-max-back-bytes=16MiB", args);
+    }
+
+    [Fact]
+    public void WriteTempPlaylistFile_NormalizesPreloadUrlsToPlay()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"lampabox-pl-{Guid.NewGuid():N}");
+        try
+        {
+            var launcher = new PlayerLauncher(
+                new LampaBox.Core.Models.AppPaths(tempRoot),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<PlayerLauncher>.Instance);
+            var req = new PlayMediaRequest(
+                "http://127.0.0.1:8090/stream/ep1.mkv?link=abc&index=1&preload",
+                "Series",
+                Playlist:
+                [
+                    new PlaylistItem("http://127.0.0.1:8090/stream/ep1.mkv?link=abc&index=1&preload", "Ep 1"),
+                    new PlaylistItem("http://127.0.0.1:8090/stream/ep2.mkv?link=abc&index=2&preload", "Ep 2")
+                ]);
+
+            var m3u = launcher.WriteTempPlaylistFile(req);
+            Assert.NotNull(m3u);
+            var content = File.ReadAllText(m3u!);
+            Assert.Contains("http://127.0.0.1:8090/stream/ep1.mkv?link=abc&index=1&play", content);
+            Assert.Contains("http://127.0.0.1:8090/stream/ep2.mkv?link=abc&index=2&play", content);
+            Assert.DoesNotContain("&preload", content);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
     }
 
     [Fact]
