@@ -6,5 +6,6 @@
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <Version>1.0.0</Version>
     <Authors>LampaBox</Authors>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
   </PropertyGroup>
 </Project>
