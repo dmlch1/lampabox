@@ -173,7 +173,7 @@ public sealed class GitHubReleaseInstaller
                 {
                     await Task.Run(() =>
                     {
-                        using var archive = SevenZipArchive.Open(tempArchivePath);
+                        using var archive = SevenZipArchive.OpenArchive(tempArchivePath);
                         var options = new ExtractionOptions { ExtractFullPath = true, Overwrite = true };
                         foreach (var entry in archive.Entries.Where(e => !e.IsDirectory))
                         {
