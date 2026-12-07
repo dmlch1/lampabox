@@ -30,8 +30,10 @@ public partial class SettingsWindow : Window
     {
         LampaUrlBox.Text = s.LampaUrl;
         AutoConfigureLampaCheck.IsChecked = s.AutoConfigureLampa;
+        AutoCheckUpdatesCheck.IsChecked = s.AutoCheckUpdates;
         StartFullscreenCheck.IsChecked = s.StartFullscreen;
         MinimizeToTrayCheck.IsChecked = s.MinimizeToTrayOnClose;
+        AppVersionText.Text = $"Текущая версия: v{AppUpdateService.GetCurrentAppVersion().ToString(3)}";
 
         AutoStartTorrServerCheck.IsChecked = s.AutoStartTorrServer;
         TorrServerPortBox.Text = s.TorrServerPort.ToString();
@@ -168,6 +170,7 @@ public partial class SettingsWindow : Window
             ConfigVersion = AppSettings.CurrentConfigVersion,
             LampaUrl = string.IsNullOrWhiteSpace(LampaUrlBox.Text) ? AppSettings.DefaultLampaUrl : LampaUrlBox.Text.Trim(),
             AutoConfigureLampa = AutoConfigureLampaCheck.IsChecked == true,
+            AutoCheckUpdates = AutoCheckUpdatesCheck.IsChecked == true,
             StartFullscreen = StartFullscreenCheck.IsChecked == true,
             MinimizeToTrayOnClose = MinimizeToTrayCheck.IsChecked == true,
             AutoStartTorrServer = AutoStartTorrServerCheck.IsChecked == true,
@@ -212,6 +215,7 @@ public partial class SettingsWindow : Window
         CustomPlayerPath = s.CustomPlayerPath,
         FullscreenPlayer = s.FullscreenPlayer,
         MinimizeToTrayOnClose = s.MinimizeToTrayOnClose,
-        StartFullscreen = s.StartFullscreen
+        StartFullscreen = s.StartFullscreen,
+        AutoCheckUpdates = s.AutoCheckUpdates
     };
 }

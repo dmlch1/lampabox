@@ -49,8 +49,10 @@
                             <Button Content="lampa.mx" Tag="https://lampa.mx" Click="MirrorPreset_Click" Style="{StaticResource ToolbarButtonStyle}" Padding="8,3" />
                         </StackPanel>
                         <CheckBox x:Name="AutoConfigureLampaCheck" Content="Автоматически подставлять TorrServer и Парсер в Lampa" />
+                        <CheckBox x:Name="AutoCheckUpdatesCheck" Content="Автоматически проверять и скачивать обновления при запуске" />
                         <CheckBox x:Name="StartFullscreenCheck" Content="Запускать окно сразу на весь экран (F11)" />
                         <CheckBox x:Name="MinimizeToTrayCheck" Content="Сворачивать в трей при закрытии крестиком (оставлять TorrServer в фоне)" />
+                        <TextBlock x:Name="AppVersionText" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,6,0,0" />
                     </StackPanel>
                 </Border>
 

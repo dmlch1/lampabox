@@ -22,6 +22,7 @@ public partial class MainWindow : Window
     private readonly ISettingsStore _settingsStore;
     private readonly TorrServerManager _torrServerManager;
     private readonly GitHubReleaseInstaller _installer;
+    private readonly AppUpdateService _updateService;
     private readonly PlayerLauncher _playerLauncher;
     private readonly ILogger<MainWindow> _logger;
 
@@ -39,6 +40,7 @@ public partial class MainWindow : Window
         ISettingsStore settingsStore,
         TorrServerManager torrServerManager,
         GitHubReleaseInstaller installer,
+        AppUpdateService updateService,
         PlayerLauncher playerLauncher,
         ILogger<MainWindow> logger)
     {
@@ -48,6 +50,7 @@ public partial class MainWindow : Window
         _settingsStore = settingsStore;
         _torrServerManager = torrServerManager;
         _installer = installer;
+        _updateService = updateService;
         _playerLauncher = playerLauncher;
         _logger = logger;
 
@@ -85,7 +88,67 @@ public partial class MainWindow : Window
         }
 
         UpdateSetupBanner();
+        _ = CheckAndStageAppUpdateAsync();
         await InitializeWebViewAsync();
+    }
+
+    private async Task CheckAndStageAppUpdateAsync()
+    {
+        if (!_settings.AutoCheckUpdates)
+        {
+            return;
+        }
+
+        try
+        {
+            var update = await _updateService.CheckForUpdateAsync();
+            if (update is null)
+            {
+                return;
+            }
+
+            await Dispatcher.InvokeAsync(() =>
+            {
+                UpdateBannerText.Text = $"Доступна новая версия LampaBox {update.TagName} — загрузка в фоне...";
+                ApplyUpdateNowButton.Visibility = Visibility.Collapsed;
+                UpdateBanner.Visibility = Visibility.Visible;
+            });
+
+            var stagedPath = await _updateService.DownloadUpdateAsync(update);
+
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (System.Windows.Application.Current is App app)
+                {
+                    app.PendingUpdatePath = stagedPath;
+                    app.PendingUpdateRelaunch = false;
+                }
+
+                UpdateBannerText.Text =
+                    $"Обновление LampaBox {update.TagName} скачано (установится автоматически при закрытии или по кнопке справа).";
+                ApplyUpdateNowButton.Visibility = Visibility.Visible;
+                UpdateBanner.Visibility = Visibility.Visible;
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Background self-update download failed.");
+            await Dispatcher.InvokeAsync(() => UpdateBanner.Visibility = Visibility.Collapsed);
+        }
+    }
+
+    private void ApplyUpdateNowButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (System.Windows.Application.Current is App app && !string.IsNullOrWhiteSpace(app.PendingUpdatePath))
+        {
+            app.PendingUpdateRelaunch = true;
+        }
+        ForceExit();
+    }
+
+    private void DismissUpdateBannerButton_Click(object sender, RoutedEventArgs e)
+    {
+        UpdateBanner.Visibility = Visibility.Collapsed;
     }
 
     private async Task InitializeWebViewAsync()

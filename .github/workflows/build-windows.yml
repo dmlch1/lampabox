@@ -26,6 +26,18 @@ jobs:
           git fetch --depth 1 origin "${{ github.sha }}"
           git checkout FETCH_HEAD
 
+      - name: Compute build version
+        id: ver
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -like 'refs/tags/v*') {
+            $ver = $env:GITHUB_REF_NAME.TrimStart('v')
+          } else {
+            $ver = "1.0.$($env:GITHUB_RUN_NUMBER)"
+          }
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "tag=v$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
       - name: Setup .NET 8 SDK
         uses: actions/setup-dotnet@v4
         with:
@@ -43,6 +55,9 @@ jobs:
             -c Release `
             -r win-x64 `
             --self-contained true `
+            -p:Version=${{ steps.ver.outputs.version }} `
+            -p:AssemblyVersion=${{ steps.ver.outputs.version }}.0 `
+            -p:FileVersion=${{ steps.ver.outputs.version }}.0 `
             -p:PublishSingleFile=true `
             -p:IncludeNativeLibrariesForSelfExtract=true `
             -p:EnableCompressionInSingleFile=true `
@@ -58,7 +73,7 @@ jobs:
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'latest' }}
-          name: LampaBox (${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'Latest Build' }})
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: LampaBox ${{ steps.ver.outputs.tag }}
           files: publish/win-x64/LampaBox.exe
           make_latest: true

@@ -16,6 +16,7 @@
         <Grid.RowDefinitions>
             <RowDefinition x:Name="ToolbarRow" Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -170,8 +171,43 @@
             </Grid>
         </Border>
 
+        <!-- App Self-Update Banner -->
+        <Border x:Name="UpdateBanner"
+                Grid.Row="2"
+                Visibility="Collapsed"
+                Background="#14261E"
+                BorderBrush="#1F4D37"
+                BorderThickness="0,0,0,1"
+                Padding="14,8">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock x:Name="UpdateBannerText"
+                           Grid.Column="0"
+                           VerticalAlignment="Center"
+                           FontSize="12"
+                           Foreground="{StaticResource TextPrimary}"
+                           Text="Доступно обновление LampaBox..." />
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="ApplyUpdateNowButton"
+                            Content="Обновить и перезапустить"
+                            Click="ApplyUpdateNowButton_Click"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            Visibility="Collapsed"
+                            Margin="0,0,8,0" />
+                    <Button Content="Позже"
+                            Click="DismissUpdateBannerButton_Click"
+                            Style="{StaticResource ToolbarButtonStyle}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
         <!-- Main WebView2 Lampa Container -->
-        <Grid Grid.Row="2" Background="{StaticResource BgPrimary}">
+        <Grid Grid.Row="3" Background="{StaticResource BgPrimary}">
             <wv2:WebView2 x:Name="LampaWebView"
                           DefaultBackgroundColor="#0B0D12" />
 

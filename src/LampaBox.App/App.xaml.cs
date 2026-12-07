@@ -17,6 +17,9 @@ public partial class App : System.Windows.Application
     private JobObject? _jobObject;
     private Mutex? _singleInstanceMutex;
 
+    internal string? PendingUpdatePath { get; set; }
+    internal bool PendingUpdateRelaunch { get; set; }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -59,6 +62,7 @@ public partial class App : System.Windows.Application
         services.AddSingleton<ISettingsStore, JsonSettingsStore>();
         services.AddSingleton<ITorrServerClient, TorrServerClient>();
         services.AddSingleton<GitHubReleaseInstaller>();
+        services.AddSingleton<AppUpdateService>();
         services.AddSingleton<PlayerLauncher>();
         services.AddSingleton(sp => new TorrServerManager(
             sp.GetRequiredService<AppPaths>(),
@@ -80,6 +84,8 @@ public partial class App : System.Windows.Application
             args.Handled = true;
         };
 
+        _serviceProvider.GetRequiredService<AppUpdateService>().CleanupAppliedUpdates();
+
         var mainWindow = _serviceProvider.GetRequiredService<MainWindow>();
         MainWindow = mainWindow;
         mainWindow.Show();
@@ -87,10 +93,12 @@ public partial class App : System.Windows.Application
 
     protected override async void OnExit(ExitEventArgs e)
     {
+        AppUpdateService? updateService = null;
         try
         {
             if (_serviceProvider is not null)
             {
+                updateService = _serviceProvider.GetService<AppUpdateService>();
                 var manager = _serviceProvider.GetService<TorrServerManager>();
                 if (manager is not null)
                 {
@@ -108,6 +116,10 @@ public partial class App : System.Windows.Application
         {
             _jobObject?.Dispose();
             _singleInstanceMutex?.Dispose();
+            if (updateService is not null && !string.IsNullOrWhiteSpace(PendingUpdatePath))
+            {
+                updateService.TryScheduleSelfUpdate(PendingUpdatePath, PendingUpdateRelaunch);
+            }
             Log.CloseAndFlush();
             base.OnExit(e);
         }
