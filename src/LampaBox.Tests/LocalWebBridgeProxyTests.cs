@@ -74,6 +74,8 @@ public sealed class LocalWebBridgeProxyTests
         Assert.Equal("{\"action\":\"get\"}", capturedBody);
         Assert.Equal(200, res!.StatusCode);
         Assert.Contains("Access-Control-Allow-Origin: *", res.RawHeaders);
+        Assert.Contains("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, HEAD, OPTIONS", res.RawHeaders);
+        Assert.Contains("Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges, Content-Type", res.RawHeaders);
 
         using var reader = new StreamReader(res.ContentStream);
         Assert.Equal("{\"ok\":true}", await reader.ReadToEndAsync());

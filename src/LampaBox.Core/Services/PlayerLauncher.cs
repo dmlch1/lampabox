@@ -208,6 +208,8 @@ public sealed class PlayerLauncher
         var args = new List<string>();
         var safeTitle = SanitizeTitle(request.Title);
 
+        var playableUri = NormalizePlayableUri(safeUrl);
+
         if (player.IsMpvCompatible)
         {
             var isPlainMpv = GetExecutableFileName(player.ExecutablePath)
@@ -248,7 +250,8 @@ public sealed class PlayerLauncher
 
             if (!string.IsNullOrWhiteSpace(playlistFilePath))
             {
-                args.Add($"--playlist={playlistFilePath}");
+                // mpv.net ignores '--...' flags when collecting media inputs, so pass .m3u8 positionally.
+                args.Add(isPlainMpv ? $"--playlist={playlistFilePath}" : playlistFilePath);
                 if (request.PlaylistIndex > 0)
                 {
                     args.Add($"--playlist-start={request.PlaylistIndex}");
@@ -256,7 +259,7 @@ public sealed class PlayerLauncher
             }
             else
             {
-                args.Add(safeUrl.AbsoluteUri);
+                args.Add(playableUri.AbsoluteUri);
             }
 
             return args;
@@ -503,6 +506,32 @@ public sealed class PlayerLauncher
         }
 
         return null;
+    }
+
+    internal static Uri NormalizePlayableUri(Uri uri)
+    {
+        if (!uri.AbsolutePath.Contains("/stream/", StringComparison.OrdinalIgnoreCase) ||
+            string.IsNullOrEmpty(uri.Query))
+        {
+            return uri;
+        }
+
+        var query = uri.Query;
+        var updated = System.Text.RegularExpressions.Regex.Replace(
+            query,
+            @"([?&])(preload|stat)(?==|&|$)[^&]*",
+            "$1play",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        if (string.Equals(updated, query, StringComparison.Ordinal))
+        {
+            return uri;
+        }
+
+        var candidate = uri.GetLeftPart(UriPartial.Path) + updated + uri.Fragment;
+        return Uri.TryCreate(candidate, UriKind.Absolute, out var normalized)
+            ? normalized
+            : uri;
     }
 
     private static string GetExecutableFileName(string path)

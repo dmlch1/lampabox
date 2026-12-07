@@ -244,8 +244,9 @@ public sealed class LocalWebBridgeProxy
             : $"Access-Control-Allow-Origin: {requestOrigin}\r\nAccess-Control-Allow-Credentials: true\r\nVary: Origin\r\n";
 
         return allowOrigin +
-               "Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS\r\n" +
+               "Access-Control-Allow-Methods: GET, POST, PUT, DELETE, HEAD, OPTIONS\r\n" +
                "Access-Control-Allow-Headers: *\r\n" +
+               "Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges, Content-Type\r\n" +
                "Access-Control-Allow-Private-Network: true\r\n" +
                $"Content-Type: {contentType}\r\n";
     }

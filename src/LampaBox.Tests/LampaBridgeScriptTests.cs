@@ -24,6 +24,9 @@ public sealed class LampaBridgeScriptTests
         Assert.Contains("\"forceBridgeSettings\":false", script);
         Assert.Contains("Lampa.Player.playlist", script);
         Assert.Contains("\"interceptPlayer\":true", script);
+        Assert.Contains("normalizeStreamUrl", script);
+        Assert.Contains("extractPlayUrl", script);
+        Assert.Contains("setTimeout(postPlay, 50)", script);
         Assert.Contains("window.chrome.webview.postMessage", script);
     }
 

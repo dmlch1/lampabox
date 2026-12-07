@@ -52,6 +52,43 @@ public sealed class PlayerLauncherTests
     }
 
     [Fact]
+    public void BuildPlayerArguments_ForMpvNetWithPlaylist_PassesPlaylistPositionally()
+    {
+        var player = new DetectedPlayer("mpv.net", @"C:\mpv\mpvnet.exe", true);
+        var req = new PlayMediaRequest(
+            "http://127.0.0.1:8090/stream/ep2.mkv?link=abc&index=2&preload",
+            "Episode 2",
+            PlaylistIndex: 1);
+        var uri = new Uri(req.Url);
+
+        var args = PlayerLauncher.BuildPlayerArguments(
+            player,
+            req,
+            uri,
+            fullscreen: false,
+            ipcPipeName: "net-pipe",
+            playlistFilePath: @"C:\temp\current-playlist.m3u8");
+
+        Assert.Contains(@"C:\temp\current-playlist.m3u8", args);
+        Assert.DoesNotContain(@"--playlist=C:\temp\current-playlist.m3u8", args);
+        Assert.Contains("--playlist-start=1", args);
+    }
+
+    [Fact]
+    public void BuildPlayerArguments_RewritesTorrServerPreloadAndStatToPlay()
+    {
+        var player = new DetectedPlayer("mpv.net", @"C:\mpv\mpvnet.exe", true);
+        var req = new PlayMediaRequest(
+            "http://127.0.0.1:8090/stream/Dune%202.mkv?link=abc&index=1&preload",
+            "Dune 2");
+        var uri = new Uri(req.Url);
+
+        var args = PlayerLauncher.BuildPlayerArguments(player, req, uri, fullscreen: false, ipcPipeName: null);
+
+        Assert.Equal("http://127.0.0.1:8090/stream/Dune%202.mkv?link=abc&index=1&play", args[^1]);
+    }
+
+    [Fact]
     public void BuildPlayerArguments_WhenEmbeddedWithPlaylist_IncludesWidOscAndPlaylistStart()
     {
         var player = new DetectedPlayer("mpv", @"C:\mpv\mpv.exe", true);
