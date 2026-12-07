@@ -137,8 +137,9 @@ public sealed class PlayerLauncher
             !string.IsNullOrWhiteSpace(settings.CustomPlayerPath) &&
             File.Exists(settings.CustomPlayerPath))
         {
-            var fileName = Path.GetFileName(settings.CustomPlayerPath);
-            var isMpv = fileName.Equals("mpv.exe", StringComparison.OrdinalIgnoreCase);
+            var fileName = GetExecutableFileName(settings.CustomPlayerPath);
+            var isMpv = fileName.Equals("mpv.exe", StringComparison.OrdinalIgnoreCase) ||
+                        fileName.Equals("mpvnet.exe", StringComparison.OrdinalIgnoreCase);
             return new DetectedPlayer(Path.GetFileNameWithoutExtension(fileName), settings.CustomPlayerPath, isMpv);
         }
 
@@ -158,7 +159,7 @@ public sealed class PlayerLauncher
 
         if (player.IsMpvCompatible)
         {
-            var isPlainMpv = Path.GetFileName(player.ExecutablePath)
+            var isPlainMpv = GetExecutableFileName(player.ExecutablePath)
                 .Equals("mpv.exe", StringComparison.OrdinalIgnoreCase);
 
             if (isPlainMpv)
@@ -187,7 +188,7 @@ public sealed class PlayerLauncher
             return args;
         }
 
-        var exeName = Path.GetFileName(player.ExecutablePath).ToLowerInvariant();
+        var exeName = GetExecutableFileName(player.ExecutablePath).ToLowerInvariant();
         if (exeName.Contains("vlc"))
         {
             if (fullscreen)
@@ -403,6 +404,12 @@ public sealed class PlayerLauncher
         }
 
         return null;
+    }
+
+    private static string GetExecutableFileName(string path)
+    {
+        var idx = path.LastIndexOfAny(['\\', '/']);
+        return idx >= 0 ? path[(idx + 1)..] : path;
     }
 
     private static string SanitizeTitle(string? title)
