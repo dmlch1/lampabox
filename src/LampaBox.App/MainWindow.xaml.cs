@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using LampaBox.App.Native;
 using LampaBox.Core.Bridge;
 using LampaBox.Core.Models;
 using LampaBox.Core.Services;
@@ -58,6 +59,8 @@ public partial class MainWindow : Window
         _logger = logger;
 
         _settings = _settingsStore.Load();
+        WindowDwm.ApplyDarkTitleBar(this);
+        VersionBadgeText.Text = $"v{AppUpdateService.GetCurrentAppVersion().ToString(3)}";
 
         _torrServerManager.StateChanged += TorrServerManager_StateChanged;
         _playerLauncher.ProgressUpdated += PlayerLauncher_ProgressUpdated;
@@ -168,12 +171,16 @@ public partial class MainWindow : Window
             core.Settings.AreDefaultContextMenusEnabled = true;
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.AreDevToolsEnabled = true;
+            core.Settings.IsPinchZoomEnabled = false;
+            core.Settings.IsZoomControlEnabled = false;
+            core.Settings.IsSwipeNavigationEnabled = false;
 
             core.AddWebResourceRequestedFilter($"{LocalWebBridgeProxy.TorrServerVirtualOrigin}/*", CoreWebView2WebResourceContext.All);
             core.AddWebResourceRequestedFilter($"{LocalWebBridgeProxy.ParserVirtualOrigin}/*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += CoreWebView2_WebResourceRequested;
             core.WebMessageReceived += CoreWebView2_WebMessageReceived;
             core.NewWindowRequested += CoreWebView2_NewWindowRequested;
+            core.ProcessFailed += CoreWebView2_ProcessFailed;
             core.NavigationStarting += (_, _) => Dispatcher.InvokeAsync(() => NavigationErrorOverlay.Visibility = Visibility.Collapsed);
             core.NavigationCompleted += CoreWebView2_NavigationCompleted;
 
@@ -184,10 +191,30 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             _logger.LogError(ex, "WebView2 initialization failed.");
+            WebLoadingOverlay.Visibility = Visibility.Collapsed;
+            WebViewErrorTitle.Text = "Не удалось инициализировать WebView2";
             WebViewErrorDetails.Text =
                 $"Для отображения Lampa требуется Microsoft Edge WebView2 Runtime.\nТехническая ошибка: {ex.Message}";
             WebViewErrorOverlay.Visibility = Visibility.Visible;
         }
+    }
+
+    private void CoreWebView2_ProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
+    {
+        _logger.LogWarning("WebView2 process failed: {Kind}", e.ProcessFailedKind);
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
+            {
+                WebViewErrorTitle.Text = "Движок браузера остановлен";
+                WebViewErrorDetails.Text = "Попробуйте нажать «Перезагрузить» или перезапустите LampaBox.";
+                WebViewErrorOverlay.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                LampaWebView.CoreWebView2?.Reload();
+            }
+        });
     }
 
     private async Task InjectOrRefreshBridgeScriptAsync()
@@ -312,9 +339,12 @@ public partial class MainWindow : Window
 
     private void CoreWebView2_NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
+        WebLoadingOverlay.Visibility = Visibility.Collapsed;
+
         if (e.IsSuccess || e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled)
         {
             NavigationErrorOverlay.Visibility = Visibility.Collapsed;
+            LampaWebView.Focus();
             return;
         }
 
@@ -598,7 +628,7 @@ public partial class MainWindow : Window
     private async void SettingsButton_Click(object sender, RoutedEventArgs e)
     {
         var detectedPlayers = _playerLauncher.DiscoverInstalledPlayers();
-        var dialog = new SettingsWindow(_settings, detectedPlayers, _installer)
+        var dialog = new SettingsWindow(_settings, detectedPlayers, _installer, _updateService)
         {
             Owner = this
         };
@@ -684,12 +714,24 @@ public partial class MainWindow : Window
             TopToolbar.Visibility = Visibility.Collapsed;
             WindowStyle = WindowStyle.None;
             WindowState = WindowState.Maximized;
+            _ = ShowFullscreenHintAsync();
         }
         else
         {
+            FullscreenHintToast.Visibility = Visibility.Collapsed;
             TopToolbar.Visibility = Visibility.Visible;
             WindowStyle = _previousWindowStyle;
             WindowState = _previousWindowState == WindowState.Minimized ? WindowState.Normal : _previousWindowState;
+        }
+    }
+
+    private async Task ShowFullscreenHintAsync()
+    {
+        FullscreenHintToast.Visibility = Visibility.Visible;
+        await Task.Delay(2500);
+        if (_isFullscreen)
+        {
+            FullscreenHintToast.Visibility = Visibility.Collapsed;
         }
     }
 
@@ -699,9 +741,20 @@ public partial class MainWindow : Window
         menu.Items.Add("Открыть LampaBox", null, (_, _) => Dispatcher.Invoke(RestoreFromTray));
         menu.Items.Add("Выход (остановить TorrServer)", null, (_, _) => Dispatcher.Invoke(ForceExit));
 
+        Icon trayIcon;
+        try
+        {
+            var iconStream = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app.ico"))?.Stream;
+            trayIcon = iconStream is not null ? new Icon(iconStream) : SystemIcons.Application;
+        }
+        catch
+        {
+            trayIcon = SystemIcons.Application;
+        }
+
         _trayIcon = new System.Windows.Forms.NotifyIcon
         {
-            Icon = SystemIcons.Application,
+            Icon = trayIcon,
             Text = "LampaBox",
             Visible = false,
             ContextMenuStrip = menu

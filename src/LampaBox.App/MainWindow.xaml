@@ -2,9 +2,10 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
-        Title="LampaBox — Lampa + TorrServer + MPV"
-        Width="1280"
-        Height="800"
+        Title="LampaBox"
+        Icon="pack://application:,,,/Assets/app.ico"
+        Width="1320"
+        Height="820"
         MinWidth="960"
         MinHeight="600"
         WindowStartupLocation="CenterScreen"
@@ -20,13 +21,13 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Top Control Bar -->
+        <!-- Sleek Cinema Control Bar -->
         <Border x:Name="TopToolbar"
                 Grid.Row="0"
                 Background="{StaticResource BgSurface}"
                 BorderBrush="{StaticResource BorderSubtle}"
                 BorderThickness="0,0,0,1"
-                Padding="12,7">
+                Padding="14,8">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -34,20 +35,46 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <!-- Brand + Status Pills -->
+                <!-- Brand + Live Status Badges -->
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="26" Height="26" CornerRadius="7" Margin="0,0,10,0">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                <GradientStop Color="#2563EB" Offset="0" />
+                                <GradientStop Color="#06B6D4" Offset="1" />
+                            </LinearGradientBrush>
+                        </Border.Background>
+                        <Path Data="M 9,7 L 19,13 L 9,19 Z"
+                              Fill="#FFFFFF"
+                              Stretch="None" />
+                    </Border>
+
                     <TextBlock Text="LampaBox"
                                FontSize="15"
                                FontWeight="Bold"
                                Foreground="{StaticResource TextPrimary}"
                                VerticalAlignment="Center"
-                               Margin="0,0,14,0" />
+                               Margin="0,0,8,0" />
+
+                    <Border Background="#131B29"
+                            BorderBrush="#222E44"
+                            BorderThickness="1"
+                            CornerRadius="5"
+                            Padding="6,2"
+                            VerticalAlignment="Center"
+                            Margin="0,0,14,0">
+                        <TextBlock x:Name="VersionBadgeText"
+                                   Text="v1.0"
+                                   FontSize="10"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource TextSecondary}" />
+                    </Border>
 
                     <!-- TorrServer Status Pill -->
                     <Button x:Name="TorrServerStatusButton"
                             Click="TorrServerStatusButton_Click"
                             Style="{StaticResource ToolbarButtonStyle}"
-                            ToolTip="Нажмите, чтобы открыть веб-интерфейс TorrServer или перезапустить его"
+                            ToolTip="Открыть веб-интерфейс TorrServer или перезапустить сервис"
                             Padding="10,4"
                             Margin="0,0,8,0">
                         <StackPanel Orientation="Horizontal">
@@ -68,53 +95,110 @@
                     <Border Background="{StaticResource BgElevated}"
                             BorderBrush="{StaticResource BorderSubtle}"
                             BorderThickness="1"
-                            CornerRadius="6"
-                            Padding="9,4"
-                            VerticalAlignment="Center"
-                            Margin="0,0,8,0">
-                        <TextBlock x:Name="ParserStatusText"
-                                   Text="Парсер: jacred.xyz"
-                                   FontSize="12"
-                                   Foreground="{StaticResource TextSecondary}" />
+                            CornerRadius="7"
+                            Padding="10,4"
+                            VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M 1,2 L 6,7 L 6,12 L 8,11 L 8,7 L 13,2 Z"
+                                  Fill="{StaticResource TextSecondary}"
+                                  Width="12"
+                                  Height="12"
+                                  Stretch="Uniform"
+                                  VerticalAlignment="Center"
+                                  Margin="0,0,6,0" />
+                            <TextBlock x:Name="ParserStatusText"
+                                       Text="jr.maxvol.pro"
+                                       FontSize="12"
+                                       Foreground="{StaticResource TextSecondary}" />
+                        </StackPanel>
                     </Border>
                 </StackPanel>
 
                 <!-- Right Controls -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="Плеер:"
+                    <TextBlock Text="Плеер"
                                FontSize="12"
                                Foreground="{StaticResource TextSecondary}"
                                VerticalAlignment="Center"
-                               Margin="0,0,6,0" />
+                               Margin="0,0,7,0" />
                     <ComboBox x:Name="PlayerQuickSelector"
                               SelectionChanged="PlayerQuickSelector_SelectionChanged"
-                              Width="150"
+                              Width="156"
                               Margin="0,0,10,0"
                               VerticalAlignment="Center"
-                              FontSize="12"
-                              Background="{StaticResource BgElevated}"
-                              Foreground="{StaticResource TextPrimary}"
-                              BorderBrush="{StaticResource BorderSubtle}">
+                              FontSize="12">
                         <ComboBoxItem Content="MPV / Внешний" Tag="External" />
                         <ComboBoxItem Content="Веб-плеер Lampa" Tag="Web" />
                     </ComboBox>
 
-                    <Button Content="Домой"
-                            Click="HomeButton_Click"
+                    <Button Click="HomeButton_Click"
                             Style="{StaticResource ToolbarButtonStyle}"
-                            Margin="0,0,6,0" />
-                    <Button Content="Обновить"
-                            Click="ReloadButton_Click"
+                            ToolTip="На главную страницу Lampa"
+                            Margin="0,0,6,0">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M 1,7 L 7,1 L 13,7 M 3,6 L 3,12 L 11,12 L 11,6"
+                                  Stroke="#E8EEF8"
+                                  StrokeThickness="1.5"
+                                  StrokeLineJoin="Round"
+                                  Width="13"
+                                  Height="13"
+                                  Stretch="Uniform"
+                                  Margin="0,0,6,0" />
+                            <TextBlock Text="Домой" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button Click="ReloadButton_Click"
                             Style="{StaticResource ToolbarButtonStyle}"
-                            Margin="0,0,6,0" />
+                            ToolTip="Обновить страницу (F5)"
+                            Margin="0,0,6,0">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M 11,4 A 5,5 0 1 0 12,8 M 11,1 L 11,4 L 8,4"
+                                  Stroke="#E8EEF8"
+                                  StrokeThickness="1.5"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  Width="13"
+                                  Height="13"
+                                  Stretch="Uniform"
+                                  Margin="0,0,6,0" />
+                            <TextBlock Text="Обновить" />
+                        </StackPanel>
+                    </Button>
+
                     <Button x:Name="FullscreenButton"
-                            Content="Полный экран (F11)"
                             Click="FullscreenButton_Click"
                             Style="{StaticResource ToolbarButtonStyle}"
-                            Margin="0,0,6,0" />
-                    <Button Content="Настройки"
-                            Click="SettingsButton_Click"
-                            Style="{StaticResource PrimaryButtonStyle}" />
+                            ToolTip="Полноэкранный режим (F11)"
+                            Margin="0,0,6,0">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M 1,5 L 1,1 L 5,1 M 9,1 L 13,1 L 13,5 M 13,9 L 13,13 L 9,13 M 5,13 L 1,13 L 1,9"
+                                  Stroke="#E8EEF8"
+                                  StrokeThickness="1.5"
+                                  StrokeStartLineCap="Round"
+                                  Width="12"
+                                  Height="12"
+                                  Stretch="Uniform"
+                                  Margin="0,0,6,0" />
+                            <TextBlock Text="F11" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button Click="SettingsButton_Click"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            ToolTip="Настройки LampaBox">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M 7,4.5 A 2.5,2.5 0 1 0 7,9.5 A 2.5,2.5 0 1 0 7,4.5 M 7,1 L 7,2.5 M 7,11.5 L 7,13 M 1,7 L 2.5,7 M 11.5,7 L 13,7 M 2.7,2.7 L 3.8,3.8 M 10.2,10.2 L 11.3,11.3 M 11.3,2.7 L 10.2,3.8 M 3.8,10.2 L 2.7,11.3"
+                                  Stroke="#FFFFFF"
+                                  StrokeThickness="1.4"
+                                  StrokeStartLineCap="Round"
+                                  Width="13"
+                                  Height="13"
+                                  Stretch="Uniform"
+                                  Margin="0,0,6,0" />
+                            <TextBlock Text="Настройки" />
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
             </Grid>
         </Border>
@@ -123,10 +207,10 @@
         <Border x:Name="SetupBanner"
                 Grid.Row="1"
                 Visibility="Collapsed"
-                Background="#192234"
-                BorderBrush="#2C3D5E"
+                Background="#131D30"
+                BorderBrush="#243554"
                 BorderThickness="0,0,0,1"
-                Padding="14,10">
+                Padding="16,10">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -175,10 +259,10 @@
         <Border x:Name="UpdateBanner"
                 Grid.Row="2"
                 Visibility="Collapsed"
-                Background="#14261E"
-                BorderBrush="#1F4D37"
+                Background="#11241B"
+                BorderBrush="#1E4B35"
                 BorderThickness="0,0,0,1"
-                Padding="14,8">
+                Padding="16,8">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -209,7 +293,45 @@
         <!-- Main WebView2 Lampa Container -->
         <Grid Grid.Row="3" Background="{StaticResource BgPrimary}">
             <wv2:WebView2 x:Name="LampaWebView"
-                          DefaultBackgroundColor="#0B0D12" />
+                          DefaultBackgroundColor="#090C12" />
+
+            <!-- Initial Loading Overlay -->
+            <Border x:Name="WebLoadingOverlay"
+                    Visibility="Visible"
+                    Background="{StaticResource BgPrimary}"
+                    IsHitTestVisible="False">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Width="280">
+                    <TextBlock Text="LampaBox"
+                               FontSize="22"
+                               FontWeight="Bold"
+                               HorizontalAlignment="Center"
+                               Foreground="{StaticResource TextPrimary}"
+                               Margin="0,0,0,6" />
+                    <TextBlock Text="Загрузка каталога фильмов и сервисов..."
+                               FontSize="12"
+                               HorizontalAlignment="Center"
+                               Foreground="{StaticResource TextSecondary}"
+                               Margin="0,0,0,14" />
+                    <ProgressBar IsIndeterminate="True" Height="4" />
+                </StackPanel>
+            </Border>
+
+            <!-- Fullscreen Exit Hint Toast -->
+            <Border x:Name="FullscreenHintToast"
+                    Visibility="Collapsed"
+                    VerticalAlignment="Top"
+                    HorizontalAlignment="Center"
+                    Margin="0,18,0,0"
+                    Background="#CC151C29"
+                    BorderBrush="#33415A"
+                    BorderThickness="1"
+                    CornerRadius="20"
+                    Padding="16,7"
+                    IsHitTestVisible="False">
+                <TextBlock Text="Полноэкранный режим  •  Нажмите F11 или Esc, чтобы вернуть панель"
+                           FontSize="12"
+                           Foreground="#E8EEF8" />
+            </Border>
 
             <!-- Navigation / SSL / Network Error Overlay -->
             <Border x:Name="NavigationErrorOverlay"
@@ -247,13 +369,14 @@
                 </StackPanel>
             </Border>
 
-            <!-- WebView2 Initialization Error Overlay -->
+            <!-- WebView2 Initialization / Renderer Crash Overlay -->
             <Border x:Name="WebViewErrorOverlay"
                     Visibility="Collapsed"
                     Background="{StaticResource BgPrimary}"
                     Padding="32">
                 <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="520">
-                    <TextBlock Text="Не удалось инициализировать WebView2"
+                    <TextBlock x:Name="WebViewErrorTitle"
+                               Text="Не удалось инициализировать WebView2"
                                FontSize="18"
                                FontWeight="Bold"
                                Margin="0,0,0,10" />
@@ -262,10 +385,15 @@
                                Foreground="{StaticResource TextSecondary}"
                                FontSize="13"
                                Margin="0,0,0,16" />
-                    <Button Content="Открыть страницу загрузки Microsoft Edge WebView2"
-                            Click="DownloadWebView2Button_Click"
-                            Style="{StaticResource PrimaryButtonStyle}"
-                            HorizontalAlignment="Left" />
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="Скачать Microsoft Edge WebView2"
+                                Click="DownloadWebView2Button_Click"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Margin="0,0,8,0" />
+                        <Button Content="Перезагрузить"
+                                Click="ReloadButton_Click"
+                                Style="{StaticResource ToolbarButtonStyle}" />
+                    </StackPanel>
                 </StackPanel>
             </Border>
         </Grid>

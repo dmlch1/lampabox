@@ -7,7 +7,12 @@
     <RootNamespace>LampaBox.App</RootNamespace>
     <AssemblyName>LampaBox</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\app.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\LampaBox.Core\LampaBox.Core.csproj" />

@@ -108,10 +108,11 @@ public sealed class LocalWebBridgeProxy
     {
         if (method.Equals("OPTIONS", StringComparison.OrdinalIgnoreCase))
         {
+            var optOrigin = FindHeader(requestHeaders, "Origin");
             return new ProxyResponseData(
                 204,
                 "No Content",
-                BuildCorsHeaders("text/plain"),
+                BuildCorsHeaders("text/plain", optOrigin),
                 Stream.Null);
         }
 
@@ -123,12 +124,16 @@ public sealed class LocalWebBridgeProxy
 
         using var upstreamReq = new HttpRequestMessage(new HttpMethod(method), upstreamUri);
 
-        byte[]? bodyBytes = null;
+        string? requestOrigin = null;
         string? contentTypeHeader = null;
         foreach (var (name, value) in requestHeaders)
         {
+            if (name.Equals("Origin", StringComparison.OrdinalIgnoreCase))
+            {
+                requestOrigin = value;
+                continue;
+            }
             if (name.Equals("Host", StringComparison.OrdinalIgnoreCase) ||
-                name.Equals("Origin", StringComparison.OrdinalIgnoreCase) ||
                 name.Equals("Referer", StringComparison.OrdinalIgnoreCase) ||
                 name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
             {
@@ -150,7 +155,7 @@ public sealed class LocalWebBridgeProxy
         {
             using var ms = new MemoryStream();
             await requestBody.CopyToAsync(ms, cancellationToken).ConfigureAwait(false);
-            bodyBytes = ms.ToArray();
+            var bodyBytes = ms.ToArray();
             if (bodyBytes.Length > 0)
             {
                 var content = new ByteArrayContent(bodyBytes);
@@ -173,7 +178,7 @@ public sealed class LocalWebBridgeProxy
 
         var contentType = response.Content.Headers.ContentType?.ToString() ?? "application/octet-stream";
         var contentLength = response.Content.Headers.ContentLength;
-        var headersText = BuildResponseHeaders(response, contentType);
+        var headersText = BuildResponseHeaders(response, contentType, requestOrigin);
         var isMediaStream = upstreamUri.AbsolutePath.StartsWith("/stream", StringComparison.OrdinalIgnoreCase);
 
         if (!isMediaStream)
@@ -199,17 +204,35 @@ public sealed class LocalWebBridgeProxy
             wrappedStream);
     }
 
-    private static string BuildCorsHeaders(string contentType) =>
-        "Access-Control-Allow-Origin: *\r\n" +
-        "Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS\r\n" +
-        "Access-Control-Allow-Headers: *\r\n" +
-        "Access-Control-Allow-Private-Network: true\r\n" +
-        $"Content-Type: {contentType}\r\n";
+    private static string? FindHeader(IEnumerable<KeyValuePair<string, string>> headers, string name)
+    {
+        foreach (var kv in headers)
+        {
+            if (kv.Key.Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                return kv.Value;
+            }
+        }
+        return null;
+    }
 
-    private static string BuildResponseHeaders(HttpResponseMessage response, string contentType)
+    private static string BuildCorsHeaders(string contentType, string? requestOrigin)
+    {
+        var allowOrigin = string.IsNullOrWhiteSpace(requestOrigin)
+            ? "Access-Control-Allow-Origin: *\r\n"
+            : $"Access-Control-Allow-Origin: {requestOrigin}\r\nAccess-Control-Allow-Credentials: true\r\nVary: Origin\r\n";
+
+        return allowOrigin +
+               "Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS\r\n" +
+               "Access-Control-Allow-Headers: *\r\n" +
+               "Access-Control-Allow-Private-Network: true\r\n" +
+               $"Content-Type: {contentType}\r\n";
+    }
+
+    private static string BuildResponseHeaders(HttpResponseMessage response, string contentType, string? requestOrigin)
     {
         var sb = new StringBuilder();
-        sb.Append(BuildCorsHeaders(contentType));
+        sb.Append(BuildCorsHeaders(contentType, requestOrigin));
 
         if (response.Content.Headers.ContentLength is { } len)
         {

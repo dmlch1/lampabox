@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using LampaBox.App.Native;
 using LampaBox.Core.Models;
 using LampaBox.Core.Services;
 
@@ -8,17 +9,21 @@ namespace LampaBox.App;
 public partial class SettingsWindow : Window
 {
     private readonly GitHubReleaseInstaller _installer;
+    private readonly AppUpdateService _updateService;
     private readonly IReadOnlyList<DetectedPlayer> _detectedPlayers;
 
     public SettingsWindow(
         AppSettings current,
         IReadOnlyList<DetectedPlayer> detectedPlayers,
-        GitHubReleaseInstaller installer)
+        GitHubReleaseInstaller installer,
+        AppUpdateService updateService)
     {
         InitializeComponent();
+        WindowDwm.ApplyDarkTitleBar(this);
 
         _detectedPlayers = detectedPlayers;
         _installer = installer;
+        _updateService = updateService;
 
         UpdatedSettings = Clone(current);
         PopulateFields(UpdatedSettings);
@@ -61,6 +66,58 @@ public partial class SettingsWindow : Window
             : "Внешние плееры (MPV / PotPlayer / MPC-HC / VLC) не найдены — будет использован веб-плеер, либо установите MPV.";
 
         UpdateCustomPathEnabledState();
+    }
+
+    private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        CheckUpdatesBtn.IsEnabled = false;
+        CheckUpdatesBtn.Content = "Проверка...";
+        try
+        {
+            var update = await _updateService.CheckForUpdateAsync();
+            if (update is null)
+            {
+                System.Windows.MessageBox.Show(
+                    $"У вас установлена актуальная версия (v{AppUpdateService.GetCurrentAppVersion().ToString(3)}).",
+                    "Обновления LampaBox",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+
+            var answer = System.Windows.MessageBox.Show(
+                $"Доступна новая версия {update.TagName}. Скачать и установить сейчас?",
+                "Обновления LampaBox",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+
+            if (answer == MessageBoxResult.Yes)
+            {
+                CheckUpdatesBtn.Content = "Скачивание...";
+                var staged = await _updateService.DownloadUpdateAsync(update);
+                if (System.Windows.Application.Current is App app)
+                {
+                    app.PendingUpdatePath = staged;
+                    app.PendingUpdateRelaunch = true;
+                }
+                DialogResult = false;
+                Close();
+                System.Windows.Application.Current.Shutdown();
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(
+                $"Не удалось проверить обновления:\n{ex.Message}",
+                "Обновления LampaBox",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+        finally
+        {
+            CheckUpdatesBtn.Content = "Проверить обновления";
+            CheckUpdatesBtn.IsEnabled = true;
+        }
     }
 
     private void MirrorPreset_Click(object sender, RoutedEventArgs e)

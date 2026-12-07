@@ -79,6 +79,29 @@ public sealed class LocalWebBridgeProxyTests
         Assert.Equal("{\"ok\":true}", await reader.ReadToEndAsync());
     }
 
+    [Fact]
+    public async Task ForwardAsync_WhenOriginPresent_EchoesOriginWithCredentials()
+    {
+        var handler = new StubHttpMessageHandler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("MatriX.135", Encoding.UTF8, "text/plain")
+        }));
+
+        using var http = new HttpClient(handler);
+        var proxy = new LocalWebBridgeProxy(http);
+
+        var res = await proxy.ForwardAsync(
+            "GET",
+            "https://torrserver.lampabox.local/echo",
+            new[] { new KeyValuePair<string, string>("Origin", "https://cf.lampa.mx") },
+            null,
+            new AppSettings());
+
+        Assert.NotNull(res);
+        Assert.Contains("Access-Control-Allow-Origin: https://cf.lampa.mx", res!.RawHeaders);
+        Assert.Contains("Access-Control-Allow-Credentials: true", res.RawHeaders);
+    }
+
     private sealed class StubHttpMessageHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> fn) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
