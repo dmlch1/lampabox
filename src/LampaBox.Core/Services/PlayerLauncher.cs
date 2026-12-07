@@ -1,0 +1,401 @@
+using System.Diagnostics;
+using System.IO.Pipes;
+using System.Text;
+using System.Text.Json;
+using LampaBox.Core.Models;
+using Microsoft.Extensions.Logging;
+
+namespace LampaBox.Core.Services;
+
+public sealed record DetectedPlayer(string Name, string ExecutablePath, bool IsMpvCompatible);
+
+public sealed record PlayMediaRequest(
+    string Url,
+    string Title,
+    double? StartSeconds = null,
+    string? TimelineHash = null);
+
+public sealed record PlaybackProgressUpdate(
+    string? TimelineHash,
+    double TimeSeconds,
+    double DurationSeconds,
+    bool Ended);
+
+/// <summary>
+/// Discovers external media players on Windows, validates media URLs, and tracks MPV playback progress.
+/// </summary>
+public sealed class PlayerLauncher
+{
+    private readonly AppPaths _paths;
+    private readonly ILogger<PlayerLauncher> _logger;
+
+    public PlayerLauncher(AppPaths paths, ILogger<PlayerLauncher> logger)
+    {
+        _paths = paths;
+        _logger = logger;
+    }
+
+    public event EventHandler<PlaybackProgressUpdate>? ProgressUpdated;
+
+    public static bool TryValidateStreamUrl(string? rawUrl, out Uri? validatedUri)
+    {
+        validatedUri = null;
+        if (string.IsNullOrWhiteSpace(rawUrl))
+        {
+            return false;
+        }
+
+        if (!Uri.TryCreate(rawUrl.Trim(), UriKind.Absolute, out var uri))
+        {
+            return false;
+        }
+
+        if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+        {
+            return false;
+        }
+
+        validatedUri = uri;
+        return true;
+    }
+
+    public IReadOnlyList<DetectedPlayer> DiscoverInstalledPlayers()
+    {
+        var candidates = new (string Name, bool MpvCompatible, string[] FileNames, string[] ExtraDirs)[]
+        {
+            ("mpv", true, new[] { "mpv.exe" }, new[]
+            {
+                Path.Combine(_paths.BinDirectory, "mpv"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "mpv"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "scoop", "apps", "mpv", "current"),
+                @"C:\Program Files\mpv",
+                @"C:\mpv"
+            }),
+            ("mpv.net", true, new[] { "mpvnet.exe" }, new[]
+            {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "mpv.net"),
+                @"C:\Program Files\mpv.net"
+            }),
+            ("PotPlayer", false, new[] { "PotPlayerMini64.exe", "PotPlayerMini.exe" }, new[]
+            {
+                @"C:\Program Files\DAUM\PotPlayer",
+                @"C:\Program Files (x86)\DAUM\PotPlayer"
+            }),
+            ("MPC-HC", false, new[] { "mpc-hc64.exe", "mpc-hc.exe" }, new[]
+            {
+                @"C:\Program Files\MPC-HC",
+                @"C:\Program Files (x86)\MPC-HC",
+                @"C:\Program Files (x86)\K-Lite Codec Pack\MPC-HC64"
+            }),
+            ("MPC-BE", false, new[] { "mpc-be64.exe", "mpc-be.exe" }, new[]
+            {
+                @"C:\Program Files\MPC-BE x64",
+                @"C:\Program Files\MPC-BE"
+            }),
+            ("VLC", false, new[] { "vlc.exe" }, new[]
+            {
+                @"C:\Program Files\VideoLAN\VLC",
+                @"C:\Program Files (x86)\VideoLAN\VLC"
+            })
+        };
+
+        var found = new List<DetectedPlayer>();
+        var pathDirs = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        foreach (var candidate in candidates)
+        {
+            var matchedPath = FindFirstExisting(candidate.FileNames, candidate.ExtraDirs.Concat(pathDirs));
+            if (matchedPath is not null)
+            {
+                found.Add(new DetectedPlayer(candidate.Name, matchedPath, candidate.MpvCompatible));
+            }
+        }
+
+        return found;
+    }
+
+    public DetectedPlayer? ResolvePlayer(AppSettings settings)
+    {
+        if (settings.PlayerMode == PlayerMode.BuiltInWeb)
+        {
+            return null;
+        }
+
+        if (settings.PlayerMode == PlayerMode.ExternalCustom &&
+            !string.IsNullOrWhiteSpace(settings.CustomPlayerPath) &&
+            File.Exists(settings.CustomPlayerPath))
+        {
+            var fileName = Path.GetFileName(settings.CustomPlayerPath);
+            var isMpv = fileName.Equals("mpv.exe", StringComparison.OrdinalIgnoreCase);
+            return new DetectedPlayer(Path.GetFileNameWithoutExtension(fileName), settings.CustomPlayerPath, isMpv);
+        }
+
+        var installed = DiscoverInstalledPlayers();
+        return installed.FirstOrDefault(p => p.IsMpvCompatible) ?? installed.FirstOrDefault();
+    }
+
+    public static IReadOnlyList<string> BuildPlayerArguments(
+        DetectedPlayer player,
+        PlayMediaRequest request,
+        Uri safeUrl,
+        bool fullscreen,
+        string? ipcPipeName)
+    {
+        var args = new List<string>();
+        var safeTitle = SanitizeTitle(request.Title);
+
+        if (player.IsMpvCompatible)
+        {
+            args.Add("--force-window=immediate");
+            args.Add("--hwdec=auto-safe");
+            if (fullscreen)
+            {
+                args.Add("--fullscreen");
+            }
+            if (!string.IsNullOrWhiteSpace(safeTitle))
+            {
+                args.Add($"--force-media-title={safeTitle}");
+                args.Add($"--title={safeTitle} — LampaBox");
+            }
+            if (request.StartSeconds is > 5)
+            {
+                args.Add($"--start={(int)request.StartSeconds.Value}");
+            }
+            if (!string.IsNullOrWhiteSpace(ipcPipeName))
+            {
+                args.Add($@"--input-ipc-server=\\.\pipe\{ipcPipeName}");
+            }
+            args.Add(safeUrl.AbsoluteUri);
+            return args;
+        }
+
+        var exeName = Path.GetFileName(player.ExecutablePath).ToLowerInvariant();
+        if (exeName.Contains("vlc"))
+        {
+            if (fullscreen)
+            {
+                args.Add("--fullscreen");
+            }
+            if (!string.IsNullOrWhiteSpace(safeTitle))
+            {
+                args.Add($"--meta-title={safeTitle}");
+            }
+            if (request.StartSeconds is > 5)
+            {
+                args.Add($"--start-time={(int)request.StartSeconds.Value}");
+            }
+        }
+        else if (exeName.Contains("mpc"))
+        {
+            if (fullscreen)
+            {
+                args.Add("/fullscreen");
+            }
+            if (request.StartSeconds is > 5)
+            {
+                var ts = TimeSpan.FromSeconds((int)request.StartSeconds.Value);
+                args.Add("/startpos");
+                args.Add(ts.ToString(@"hh\:mm\:ss"));
+            }
+        }
+
+        args.Add(safeUrl.AbsoluteUri);
+        return args;
+    }
+
+    public Task<bool> LaunchAsync(PlayMediaRequest request, AppSettings settings, CancellationToken cancellationToken = default)
+    {
+        if (!TryValidateStreamUrl(request.Url, out var safeUrl) || safeUrl is null)
+        {
+            _logger.LogWarning("Rejected unsafe or invalid media URL: {Url}", request.Url);
+            return Task.FromResult(false);
+        }
+
+        var player = ResolvePlayer(settings);
+        if (player is null)
+        {
+            _logger.LogInformation("No external player resolved for mode {Mode}.", settings.PlayerMode);
+            return Task.FromResult(false);
+        }
+
+        var isMpvExe = Path.GetFileName(player.ExecutablePath).Equals("mpv.exe", StringComparison.OrdinalIgnoreCase);
+        var pipeName = isMpvExe ? $"lampabox-mpv-{Guid.NewGuid():N}" : null;
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = player.ExecutablePath,
+            UseShellExecute = false
+        };
+
+        foreach (var arg in BuildPlayerArguments(player, request, safeUrl, settings.FullscreenPlayer, pipeName))
+        {
+            startInfo.ArgumentList.Add(arg);
+        }
+
+        var process = new Process
+        {
+            StartInfo = startInfo,
+            EnableRaisingEvents = true
+        };
+
+        if (!process.Start())
+        {
+            process.Dispose();
+            return Task.FromResult(false);
+        }
+
+        _ = TrackPlaybackAsync(process, pipeName, request.TimelineHash, cancellationToken);
+        return Task.FromResult(true);
+    }
+
+    private async Task TrackPlaybackAsync(
+        Process process,
+        string? pipeName,
+        string? timelineHash,
+        CancellationToken cancellationToken)
+    {
+        using (process)
+        {
+            double lastTime = 0;
+            double lastDuration = 0;
+
+            using var trackerCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+            var ipcTask = pipeName is not null && OperatingSystem.IsWindows()
+                ? PollMpvPipeAsync(pipeName, process, (pos, dur) =>
+                {
+                    lastTime = pos;
+                    lastDuration = dur;
+                    ProgressUpdated?.Invoke(this, new PlaybackProgressUpdate(timelineHash, pos, dur, false));
+                }, trackerCts.Token)
+                : Task.CompletedTask;
+
+            try
+            {
+                await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Ignore app shutdown cancellation
+            }
+            finally
+            {
+                trackerCts.Cancel();
+                try { await ipcTask.ConfigureAwait(false); } catch { /* ignore */ }
+                ProgressUpdated?.Invoke(this, new PlaybackProgressUpdate(timelineHash, lastTime, lastDuration, true));
+            }
+        }
+    }
+
+    private async Task PollMpvPipeAsync(
+        string pipeName,
+        Process process,
+        Action<double, double> onProgress,
+        CancellationToken ct)
+    {
+        // Give mpv up to 4 seconds to create its named pipe server
+        for (var i = 0; i < 20 && !ct.IsCancellationRequested && !process.HasExited; i++)
+        {
+            try
+            {
+                using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+                await pipe.ConnectAsync(300, ct).ConfigureAwait(false);
+                using var reader = new StreamReader(pipe, Encoding.UTF8, leaveOpen: true);
+                using var writer = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+
+                while (!ct.IsCancellationRequested && !process.HasExited && pipe.IsConnected)
+                {
+                    var pos = await QueryMpvDoubleAsync(writer, reader, "time-pos", ct).ConfigureAwait(false);
+                    var dur = await QueryMpvDoubleAsync(writer, reader, "duration", ct).ConfigureAwait(false);
+                    if (pos is > 0 && dur is > 0)
+                    {
+                        onProgress(pos.Value, dur.Value);
+                    }
+
+                    await Task.Delay(2000, ct).ConfigureAwait(false);
+                }
+
+                return;
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch
+            {
+                await Task.Delay(200, ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static async Task<double?> QueryMpvDoubleAsync(
+        StreamWriter writer,
+        StreamReader reader,
+        string property,
+        CancellationToken ct)
+    {
+        var cmd = $"{{\"command\":[\"get_property\",\"{property}\"]}}";
+        await writer.WriteLineAsync(cmd.AsMemory(), ct).ConfigureAwait(false);
+
+        for (var attempts = 0; attempts < 5; attempts++)
+        {
+            var line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+            if (line is null)
+            {
+                return null;
+            }
+
+            try
+            {
+                using var doc = JsonDocument.Parse(line);
+                if (doc.RootElement.TryGetProperty("error", out var err) &&
+                    err.GetString() == "success" &&
+                    doc.RootElement.TryGetProperty("data", out var data) &&
+                    data.ValueKind == JsonValueKind.Number)
+                {
+                    return data.GetDouble();
+                }
+            }
+            catch
+            {
+                // Ignore event lines and continue reading response
+            }
+        }
+
+        return null;
+    }
+
+    private static string? FindFirstExisting(IEnumerable<string> fileNames, IEnumerable<string> directories)
+    {
+        foreach (var dir in directories.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
+            {
+                continue;
+            }
+
+            foreach (var file in fileNames)
+            {
+                var full = Path.Combine(dir, file);
+                if (File.Exists(full))
+                {
+                    return full;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static string SanitizeTitle(string? title)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return "LampaBox";
+        }
+
+        var cleaned = new string(title.Where(c => !char.IsControl(c)).ToArray()).Trim();
+        return cleaned.Length > 140 ? cleaned[..140] : cleaned;
+    }
+}

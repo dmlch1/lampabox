@@ -1,0 +1,53 @@
+using LampaBox.Core.Services;
+using Xunit;
+
+namespace LampaBox.Tests;
+
+public sealed class PlayerLauncherTests
+{
+    [Theory]
+    [InlineData("http://127.0.0.1:8090/stream/video.mkv?link=abc&index=1&play", true)]
+    [InlineData("https://example.com/movie.m3u8", true)]
+    [InlineData("file:///C:/Windows/System32/cmd.exe", false)]
+    [InlineData("javascript:alert(1)", false)]
+    [InlineData("cmd.exe & calc.exe", false)]
+    [InlineData("", false)]
+    public void TryValidateStreamUrl_AllowsOnlyHttpAndHttps(string url, bool expected)
+    {
+        var ok = PlayerLauncher.TryValidateStreamUrl(url, out var uri);
+        Assert.Equal(expected, ok);
+        Assert.Equal(expected, uri is not null);
+    }
+
+    [Fact]
+    public void BuildPlayerArguments_ForMpv_SanitizesTitleAndIncludesIpcAndStartTime()
+    {
+        var player = new DetectedPlayer("mpv", @"C:\mpv\mpv.exe", true);
+        var req = new PlayMediaRequest("http://127.0.0.1:8090/stream/film.mkv", "Dune\r\n--evil", StartSeconds: 125.7);
+        var uri = new Uri(req.Url);
+
+        var args = PlayerLauncher.BuildPlayerArguments(player, req, uri, fullscreen: true, ipcPipeName: "test-pipe");
+
+        Assert.Contains("--fullscreen", args);
+        Assert.Contains("--hwdec=auto-safe", args);
+        Assert.Contains("--start=125", args);
+        Assert.Contains(@"--input-ipc-server=\\.\pipe\test-pipe", args);
+        Assert.Contains("--force-media-title=Dune--evil", args);
+        Assert.Equal(req.Url, args[^1]);
+    }
+
+    [Fact]
+    public void BuildPlayerArguments_ForVlc_UsesVlcFlags()
+    {
+        var player = new DetectedPlayer("VLC", @"C:\Program Files\VideoLAN\VLC\vlc.exe", false);
+        var req = new PlayMediaRequest("http://127.0.0.1:8090/stream/film.mkv", "Matrix", StartSeconds: 60);
+        var uri = new Uri(req.Url);
+
+        var args = PlayerLauncher.BuildPlayerArguments(player, req, uri, fullscreen: true, ipcPipeName: null);
+
+        Assert.Contains("--fullscreen", args);
+        Assert.Contains("--start-time=60", args);
+        Assert.Contains("--meta-title=Matrix", args);
+        Assert.Equal(req.Url, args[^1]);
+    }
+}

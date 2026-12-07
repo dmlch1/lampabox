@@ -1,0 +1,201 @@
+<Window x:Class="LampaBox.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Title="LampaBox — Lampa + TorrServer + MPV"
+        Width="1280"
+        Height="800"
+        MinWidth="960"
+        MinHeight="600"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource BgPrimary}"
+        Foreground="{StaticResource TextPrimary}"
+        KeyDown="Window_KeyDown">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition x:Name="ToolbarRow" Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Top Control Bar -->
+        <Border x:Name="TopToolbar"
+                Grid.Row="0"
+                Background="{StaticResource BgSurface}"
+                BorderBrush="{StaticResource BorderSubtle}"
+                BorderThickness="0,0,0,1"
+                Padding="12,7">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Brand + Status Pills -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="LampaBox"
+                               FontSize="15"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource TextPrimary}"
+                               VerticalAlignment="Center"
+                               Margin="0,0,14,0" />
+
+                    <!-- TorrServer Status Pill -->
+                    <Button x:Name="TorrServerStatusButton"
+                            Click="TorrServerStatusButton_Click"
+                            Style="{StaticResource ToolbarButtonStyle}"
+                            ToolTip="Нажмите, чтобы открыть веб-интерфейс TorrServer или перезапустить его"
+                            Padding="10,4"
+                            Margin="0,0,8,0">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse x:Name="TorrServerDot"
+                                     Width="8"
+                                     Height="8"
+                                     Fill="{StaticResource AccentYellow}"
+                                     VerticalAlignment="Center"
+                                     Margin="0,0,7,0" />
+                            <TextBlock x:Name="TorrServerStatusText"
+                                       Text="TorrServer: запуск..."
+                                       FontSize="12"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <!-- Parser Pill -->
+                    <Border Background="{StaticResource BgElevated}"
+                            BorderBrush="{StaticResource BorderSubtle}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="9,4"
+                            VerticalAlignment="Center"
+                            Margin="0,0,8,0">
+                        <TextBlock x:Name="ParserStatusText"
+                                   Text="Парсер: jacred.xyz"
+                                   FontSize="12"
+                                   Foreground="{StaticResource TextSecondary}" />
+                    </Border>
+                </StackPanel>
+
+                <!-- Right Controls -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="Плеер:"
+                               FontSize="12"
+                               Foreground="{StaticResource TextSecondary}"
+                               VerticalAlignment="Center"
+                               Margin="0,0,6,0" />
+                    <ComboBox x:Name="PlayerQuickSelector"
+                              SelectionChanged="PlayerQuickSelector_SelectionChanged"
+                              Width="150"
+                              Margin="0,0,10,0"
+                              VerticalAlignment="Center"
+                              FontSize="12"
+                              Background="{StaticResource BgElevated}"
+                              Foreground="{StaticResource TextPrimary}"
+                              BorderBrush="{StaticResource BorderSubtle}">
+                        <ComboBoxItem Content="MPV / Внешний" Tag="External" />
+                        <ComboBoxItem Content="Веб-плеер Lampa" Tag="Web" />
+                    </ComboBox>
+
+                    <Button Content="Домой"
+                            Click="HomeButton_Click"
+                            Style="{StaticResource ToolbarButtonStyle}"
+                            Margin="0,0,6,0" />
+                    <Button Content="Обновить"
+                            Click="ReloadButton_Click"
+                            Style="{StaticResource ToolbarButtonStyle}"
+                            Margin="0,0,6,0" />
+                    <Button x:Name="FullscreenButton"
+                            Content="Полный экран (F11)"
+                            Click="FullscreenButton_Click"
+                            Style="{StaticResource ToolbarButtonStyle}"
+                            Margin="0,0,6,0" />
+                    <Button Content="Настройки"
+                            Click="SettingsButton_Click"
+                            Style="{StaticResource PrimaryButtonStyle}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Setup / Missing Components Banner -->
+        <Border x:Name="SetupBanner"
+                Grid.Row="1"
+                Visibility="Collapsed"
+                Background="#192234"
+                BorderBrush="#2C3D5E"
+                BorderThickness="0,0,0,1"
+                Padding="14,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                    <TextBlock x:Name="SetupBannerTitle"
+                               Text="Требуется установка компонентов"
+                               FontWeight="SemiBold"
+                               FontSize="13"
+                               Foreground="{StaticResource TextPrimary}" />
+                    <TextBlock x:Name="SetupBannerSubtitle"
+                               Text="TorrServer MatriX не найден на диске. Нажмите кнопку справа, чтобы скачать официальную сборку автоматически."
+                               FontSize="12"
+                               Foreground="{StaticResource TextSecondary}"
+                               Margin="0,2,0,0" />
+                    <ProgressBar x:Name="SetupProgressBar"
+                                 Visibility="Collapsed"
+                                 Height="6"
+                                 Margin="0,8,0,0"
+                                 Minimum="0"
+                                 Maximum="100" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="InstallTorrServerButton"
+                            Content="Скачать TorrServer"
+                            Click="InstallTorrServerButton_Click"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            Margin="0,0,8,0" />
+                    <Button x:Name="InstallMpvButton"
+                            Content="Установить MPV (winget)"
+                            Click="InstallMpvButton_Click"
+                            Style="{StaticResource ToolbarButtonStyle}"
+                            Visibility="Collapsed"
+                            Margin="0,0,8,0" />
+                    <Button Content="Скрыть"
+                            Click="DismissSetupBannerButton_Click"
+                            Style="{StaticResource ToolbarButtonStyle}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Main WebView2 Lampa Container -->
+        <Grid Grid.Row="2" Background="{StaticResource BgPrimary}">
+            <wv2:WebView2 x:Name="LampaWebView"
+                          DefaultBackgroundColor="#0B0D12" />
+
+            <!-- WebView2 Initialization Error Overlay -->
+            <Border x:Name="WebViewErrorOverlay"
+                    Visibility="Collapsed"
+                    Background="{StaticResource BgPrimary}"
+                    Padding="32">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="520">
+                    <TextBlock Text="Не удалось инициализировать WebView2"
+                               FontSize="18"
+                               FontWeight="Bold"
+                               Margin="0,0,0,10" />
+                    <TextBlock x:Name="WebViewErrorDetails"
+                               TextWrapping="Wrap"
+                               Foreground="{StaticResource TextSecondary}"
+                               FontSize="13"
+                               Margin="0,0,0,16" />
+                    <Button Content="Открыть страницу загрузки Microsoft Edge WebView2"
+                            Click="DownloadWebView2Button_Click"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            HorizontalAlignment="Left" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>
