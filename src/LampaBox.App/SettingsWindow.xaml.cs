@@ -261,6 +261,30 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private void UsePotPlayer_Click(object sender, RoutedEventArgs e)
+    {
+        var pot = _detectedPlayers.FirstOrDefault(p =>
+            p.Name.Equals("PotPlayer", StringComparison.OrdinalIgnoreCase));
+
+        if (pot is not null)
+        {
+            CustomPlayerPathBox.Text = pot.ExecutablePath;
+            PlayerModeCombo.SelectedIndex = 2;
+            DetectedPlayersText.Text = $"Выбран PotPlayer: {pot.ExecutablePath}";
+            return;
+        }
+
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://potplayer.daum.net/")
+        {
+            UseShellExecute = true
+        });
+        System.Windows.MessageBox.Show(
+            "Открыл официальный сайт PotPlayer.\n\nУстановите PotPlayer (64-bit), затем откройте Настройки LampaBox и снова нажмите «Подключить / Скачать PotPlayer» — путь подставится автоматически.",
+            "PotPlayer",
+            MessageBoxButton.OK,
+            MessageBoxImage.Information);
+    }
+
     private async void DownloadPlayer_Click(object sender, RoutedEventArgs e)
     {
         DownloadPlayerBtn.IsEnabled = false;

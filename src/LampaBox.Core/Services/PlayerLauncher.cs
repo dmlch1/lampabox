@@ -113,7 +113,9 @@ public sealed class PlayerLauncher
             ("PotPlayer", false, new[] { "PotPlayerMini64.exe", "PotPlayerMini.exe" }, new[]
             {
                 @"C:\Program Files\DAUM\PotPlayer",
-                @"C:\Program Files (x86)\DAUM\PotPlayer"
+                @"C:\Program Files (x86)\DAUM\PotPlayer",
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "PotPlayer"),
+                @"C:\PotPlayer"
             }),
             ("MPC-HC", false, new[] { "mpc-hc64.exe", "mpc-hc.exe" }, new[]
             {
@@ -322,6 +324,18 @@ public sealed class PlayerLauncher
         }
 
         var exeName = GetExecutableFileName(player.ExecutablePath).ToLowerInvariant();
+        if (exeName.Contains("potplayer"))
+        {
+            args.Add(!string.IsNullOrWhiteSpace(playlistFilePath) ? playlistFilePath : playableUri.AbsoluteUri);
+            if (request.StartSeconds is > 5)
+            {
+                var ts = TimeSpan.FromSeconds((int)request.StartSeconds.Value);
+                args.Add($"/seek={ts:hh\\:mm\\:ss}");
+            }
+
+            return args;
+        }
+
         if (exeName.Contains("vlc"))
         {
             if (fullscreen)
@@ -351,7 +365,7 @@ public sealed class PlayerLauncher
             }
         }
 
-        args.Add(!string.IsNullOrWhiteSpace(playlistFilePath) ? playlistFilePath : safeUrl.AbsoluteUri);
+        args.Add(!string.IsNullOrWhiteSpace(playlistFilePath) ? playlistFilePath : playableUri.AbsoluteUri);
         return args;
     }
 

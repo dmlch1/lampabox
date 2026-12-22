@@ -175,6 +175,13 @@
                             <Button x:Name="DownloadPlayerBtn" Grid.Column="2" Content="Скачать MPV" Click="DownloadPlayer_Click" Style="{StaticResource ToolbarButtonStyle}" />
                         </Grid>
 
+                        <Button x:Name="UsePotPlayerBtn"
+                                Content="Подключить / Скачать PotPlayer"
+                                Click="UsePotPlayer_Click"
+                                Style="{StaticResource ToolbarButtonStyle}"
+                                HorizontalAlignment="Left"
+                                Margin="0,0,0,10" />
+
                         <CheckBox x:Name="FullscreenPlayerCheck" Content="Открывать внешний плеер сразу на весь экран" />
                         <CheckBox x:Name="PreventSleepCheck" Content="Не давать ноутбуку гасить экран и засыпать во время просмотра" />
                         <CheckBox x:Name="EnableGamepadCheck" Content="Управление с геймпада Xbox / DualSense (XInput)" />

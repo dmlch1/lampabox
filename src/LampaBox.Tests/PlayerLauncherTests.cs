@@ -172,4 +172,18 @@ public sealed class PlayerLauncherTests
         Assert.Contains("--meta-title=Matrix", args);
         Assert.Equal(req.Url, args[^1]);
     }
+
+    [Fact]
+    public void BuildPlayerArguments_ForPotPlayer_PassesPlayableUrlFirstAndSeekSwitch()
+    {
+        var player = new DetectedPlayer("PotPlayer", @"C:\Program Files\DAUM\PotPlayer\PotPlayerMini64.exe", false);
+        var req = new PlayMediaRequest("http://127.0.0.1:8090/stream/film.mkv?link=abc&index=1&preload", "Matrix", StartSeconds: 125);
+        var uri = new Uri(req.Url);
+
+        var args = PlayerLauncher.BuildPlayerArguments(player, req, uri, fullscreen: true, ipcPipeName: null);
+
+        Assert.Equal("http://127.0.0.1:8090/stream/film.mkv?link=abc&index=1&play", args[0]);
+        Assert.Contains("/seek=00:02:05", args);
+        Assert.DoesNotContain("--fullscreen", args);
+    }
 }
