@@ -173,6 +173,9 @@ public sealed class GitHubReleaseInstaller
                 {
                     await Task.Run(() =>
                     {
+                        // Official shinchiro mpv .7z archives use a 64 MiB+ LZMA2 dictionary.
+                        DictionarySizeLimits.Lzma2 = 256 * 1024 * 1024;
+                        DictionarySizeLimits.Lzma = 256 * 1024 * 1024;
                         using var archive = SevenZipArchive.OpenArchive(tempArchivePath);
                         var options = new ExtractionOptions { ExtractFullPath = true, Overwrite = true };
                         foreach (var entry in archive.Entries.Where(e => !e.IsDirectory))
