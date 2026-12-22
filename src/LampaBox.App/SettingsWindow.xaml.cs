@@ -9,14 +9,16 @@ namespace LampaBox.App;
 
 public partial class SettingsWindow : Window
 {
+    private readonly PlayerLauncher _playerLauncher;
     private readonly GitHubReleaseInstaller _installer;
     private readonly AppUpdateService _updateService;
     private readonly ITorrServerClient _torrServerClient;
-    private readonly IReadOnlyList<DetectedPlayer> _detectedPlayers;
+    private IReadOnlyList<DetectedPlayer> _detectedPlayers;
 
     public SettingsWindow(
         AppSettings current,
         IReadOnlyList<DetectedPlayer> detectedPlayers,
+        PlayerLauncher playerLauncher,
         GitHubReleaseInstaller installer,
         AppUpdateService updateService,
         ITorrServerClient torrServerClient)
@@ -25,6 +27,7 @@ public partial class SettingsWindow : Window
         WindowDwm.ApplyDarkTitleBar(this);
 
         _detectedPlayers = detectedPlayers;
+        _playerLauncher = playerLauncher;
         _installer = installer;
         _updateService = updateService;
         _torrServerClient = torrServerClient;
@@ -132,7 +135,14 @@ public partial class SettingsWindow : Window
                 }
                 DialogResult = false;
                 Close();
-                System.Windows.Application.Current.Shutdown();
+                if (Owner is MainWindow main)
+                {
+                    main.ForceExit();
+                }
+                else
+                {
+                    System.Windows.Application.Current.Shutdown();
+                }
             }
         }
         catch (Exception ex)
@@ -263,6 +273,7 @@ public partial class SettingsWindow : Window
 
     private void UsePotPlayer_Click(object sender, RoutedEventArgs e)
     {
+        _detectedPlayers = _playerLauncher.DiscoverInstalledPlayers(forceRefresh: true);
         var pot = _detectedPlayers.FirstOrDefault(p =>
             p.Name.Equals("PotPlayer", StringComparison.OrdinalIgnoreCase));
 
@@ -358,6 +369,20 @@ public partial class SettingsWindow : Window
         {
             System.Windows.MessageBox.Show("Укажите корректный URL удалённого TorrServer (например http://192.168.1.50:8090).", "Проверка", MessageBoxButton.OK, MessageBoxImage.Warning);
             return false;
+        }
+
+        if (PlayerModeCombo.SelectedIndex == 2)
+        {
+            var customPath = CustomPlayerPathBox.Text.Trim();
+            if (string.IsNullOrWhiteSpace(customPath) || !System.IO.File.Exists(customPath))
+            {
+                System.Windows.MessageBox.Show(
+                    "Для режима «Внешний плеер (свой путь)» укажите существующий .exe файл плеера (например PotPlayerMini64.exe).",
+                    "Проверка",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return false;
+            }
         }
 
         built = BuildSettingsFromForm();

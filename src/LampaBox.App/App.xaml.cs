@@ -104,7 +104,7 @@ public partial class App : System.Windows.Application
         mainWindow.Show();
     }
 
-    protected override async void OnExit(ExitEventArgs e)
+    protected override void OnExit(ExitEventArgs e)
     {
         AppUpdateService? updateService = null;
         try
@@ -115,10 +115,10 @@ public partial class App : System.Windows.Application
                 var manager = _serviceProvider.GetService<TorrServerManager>();
                 if (manager is not null)
                 {
-                    await manager.StopAsync().ConfigureAwait(false);
+                    Task.Run(() => manager.StopAsync()).Wait(TimeSpan.FromSeconds(3));
                 }
 
-                await _serviceProvider.DisposeAsync().ConfigureAwait(false);
+                Task.Run(() => _serviceProvider.DisposeAsync().AsTask()).Wait(TimeSpan.FromSeconds(2));
             }
         }
         catch (Exception ex)

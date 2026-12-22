@@ -204,16 +204,21 @@ public sealed class PlayerLauncher
             .FirstOrDefault(p => GetExecutableFileName(p.ExecutablePath).Equals("mpv.exe", StringComparison.OrdinalIgnoreCase));
     }
 
-    public string? WriteTempPlaylistFile(PlayMediaRequest request)
+    public string? WriteTempPlaylistFile(PlayMediaRequest request, bool startFromSelectedIndex = false)
     {
         if (request.Playlist is not { Count: > 1 })
         {
             return null;
         }
 
+        var startIndex = startFromSelectedIndex && request.PlaylistIndex > 0 && request.PlaylistIndex < request.Playlist.Count
+            ? request.PlaylistIndex
+            : 0;
+
         var validEntries = new List<PlaylistItem>();
-        foreach (var item in request.Playlist)
+        for (var i = startIndex; i < request.Playlist.Count; i++)
         {
+            var item = request.Playlist[i];
             if (TryValidateStreamUrl(item.Url, out var safeUri) && safeUri is not null)
             {
                 validEntries.Add(new PlaylistItem(NormalizePlayableUri(safeUri).AbsoluteUri, SanitizeTitle(item.Title)));
@@ -226,7 +231,7 @@ public sealed class PlayerLauncher
         }
 
         _paths.EnsureDirectoriesExist();
-        var m3uPath = Path.Combine(_paths.UpdatesDirectory, "current-playlist.m3u8");
+        var m3uPath = Path.Combine(_paths.TempDirectory, "current-playlist.m3u8");
         var sb = new StringBuilder("#EXTM3U\n");
         foreach (var item in validEntries)
         {
@@ -384,7 +389,7 @@ public sealed class PlayerLauncher
             return Task.FromResult(false);
         }
 
-        var playlistFilePath = WriteTempPlaylistFile(request);
+        var playlistFilePath = WriteTempPlaylistFile(request, startFromSelectedIndex: !player.IsMpvCompatible);
         var pipeName = player.IsMpvCompatible ? $"lampabox-mpv-{Guid.NewGuid():N}" : null;
 
         var startInfo = new ProcessStartInfo

@@ -41,7 +41,7 @@ public partial class MainWindow : Window
 
     private Process? _embeddedMpvProcess;
     private string? _embeddedMpvPipeName;
-    private bool _isExternalPlaybackActive;
+    private int _activeExternalPlayers;
     private bool _isPollingStats;
     private bool _isInstallingPlayer;
     private int _speedIndex;
@@ -445,7 +445,7 @@ public partial class MainWindow : Window
                         launched = await _playerLauncher.LaunchAsync(request, _settings);
                         if (launched)
                         {
-                            _isExternalPlaybackActive = true;
+                            _activeExternalPlayers++;
                             UpdateKeepAwakeState();
                             UpdateWebViewMemoryState();
                         }
@@ -604,6 +604,7 @@ public partial class MainWindow : Window
 
         EmbeddedPlayerOverlay.Visibility = Visibility.Collapsed;
         NextEpisodeButton.Visibility = Visibility.Collapsed;
+        ResumeWebViewIfSuspended();
         LampaWebView.Visibility = Visibility.Visible;
         UpdateKeepAwakeState();
         UpdateWebViewMemoryState();
@@ -664,7 +665,7 @@ public partial class MainWindow : Window
     private void UpdateKeepAwakeState()
     {
         var active = _settings.PreventSleepDuringPlayback &&
-                     (_embeddedMpvProcess is { HasExited: false } || _isExternalPlaybackActive);
+                     (_embeddedMpvProcess is { HasExited: false } || _activeExternalPlayers > 0);
         PowerManager.SetKeepAwake(active);
     }
 
@@ -792,13 +793,13 @@ public partial class MainWindow : Window
 
             if (update.Ended)
             {
-                _isExternalPlaybackActive = false;
                 if (_embeddedMpvProcess is not null)
                 {
                     StopEmbeddedMpv();
                     return;
                 }
 
+                _activeExternalPlayers = Math.Max(0, _activeExternalPlayers - 1);
                 UpdateKeepAwakeState();
                 UpdateWebViewMemoryState();
             }
@@ -857,11 +858,26 @@ public partial class MainWindow : Window
         var useLowMemory = !IsVisible ||
                            WindowState == WindowState.Minimized ||
                            _embeddedMpvProcess is { HasExited: false } ||
-                           _isExternalPlaybackActive;
+                           _activeExternalPlayers > 0;
 
         core.MemoryUsageTargetLevel = useLowMemory
             ? CoreWebView2MemoryUsageTargetLevel.Low
             : CoreWebView2MemoryUsageTargetLevel.Normal;
+    }
+
+    private void ResumeWebViewIfSuspended()
+    {
+        try
+        {
+            if (LampaWebView.CoreWebView2 is { IsSuspended: true } core)
+            {
+                core.Resume();
+            }
+        }
+        catch
+        {
+            // Ignore transient resume state errors
+        }
     }
 
     private async Task SuspendWebViewAsync()
@@ -1060,7 +1076,10 @@ public partial class MainWindow : Window
         }
         else if (state.Status == TorrServerStatus.MissingBinary && _settings.TorrServerMode == TorrServerMode.LocalManaged)
         {
-            InstallTorrServerButton_Click(sender, e);
+            if (InstallTorrServerButton.IsEnabled)
+            {
+                InstallTorrServerButton_Click(sender, e);
+            }
         }
         else
         {
@@ -1087,7 +1106,7 @@ public partial class MainWindow : Window
     private async void SettingsButton_Click(object sender, RoutedEventArgs e)
     {
         var detectedPlayers = _playerLauncher.DiscoverInstalledPlayers(forceRefresh: true);
-        var dialog = new SettingsWindow(_settings, detectedPlayers, _installer, _updateService, _torrServerClient)
+        var dialog = new SettingsWindow(_settings, detectedPlayers, _playerLauncher, _installer, _updateService, _torrServerClient)
         {
             Owner = this
         };
@@ -1237,6 +1256,7 @@ public partial class MainWindow : Window
 
     private void RestoreFromTray()
     {
+        ResumeWebViewIfSuspended();
         LampaWebView.Visibility = Visibility.Visible;
         Show();
         WindowState = WindowState.Normal;
@@ -1248,7 +1268,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ForceExit()
+    internal void ForceExit()
     {
         _allowClose = true;
         Close();

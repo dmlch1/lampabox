@@ -242,7 +242,6 @@ public static class LampaBridgeScript
                 };
 
                 window.__lampaBoxFallbackPlay = function () {
-                    window.__lampaBoxInterceptPlayer = false;
                     if (window.__lampaBoxLastPlayData && window.__lampaBoxOriginalPlay) {
                         const data = window.__lampaBoxLastPlayData;
                         window.__lampaBoxLastPlayData = null;

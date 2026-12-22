@@ -205,34 +205,44 @@ public sealed class LocalWebBridgeProxy
             .SendAsync(upstreamReq, HttpCompletionOption.ResponseHeadersRead, effectiveCt)
             .ConfigureAwait(false);
 
-        var contentType = response.Content.Headers.ContentType?.ToString() ?? "application/octet-stream";
-        var contentLength = response.Content.Headers.ContentLength;
-        var headersText = BuildResponseHeaders(response, contentType, requestOrigin);
-
-        if (!isMediaStream)
+        try
         {
-            var initialCapacity = contentLength is > 0 and <= 16 * 1024 * 1024
-                ? (int)contentLength.Value
-                : 4096;
-            var ms = new MemoryStream(initialCapacity);
-            await response.Content.CopyToAsync(ms, effectiveCt).ConfigureAwait(false);
-            ms.Position = 0;
-            response.Dispose();
+            var contentType = response.Content.Headers.ContentType?.ToString() ?? "application/octet-stream";
+            var contentLength = response.Content.Headers.ContentLength;
+            var headersText = BuildResponseHeaders(response, contentType, requestOrigin);
+
+            if (!isMediaStream)
+            {
+                var initialCapacity = contentLength is > 0 and <= 16 * 1024 * 1024
+                    ? (int)contentLength.Value
+                    : 4096;
+                var ms = new MemoryStream(initialCapacity);
+                await response.Content.CopyToAsync(ms, effectiveCt).ConfigureAwait(false);
+                ms.Position = 0;
+                var statusCode = (int)response.StatusCode;
+                var reasonPhrase = response.ReasonPhrase ?? "OK";
+                response.Dispose();
+                return new ProxyResponseData(
+                    statusCode,
+                    reasonPhrase,
+                    headersText,
+                    ms);
+            }
+
+            var rawStream = await response.Content.ReadAsStreamAsync(effectiveCt).ConfigureAwait(false);
+            var wrappedStream = new ResponseOwningStream(rawStream, response, contentLength);
+
             return new ProxyResponseData(
                 (int)response.StatusCode,
                 response.ReasonPhrase ?? "OK",
                 headersText,
-                ms);
+                wrappedStream);
         }
-
-        var rawStream = await response.Content.ReadAsStreamAsync(effectiveCt).ConfigureAwait(false);
-        var wrappedStream = new ResponseOwningStream(rawStream, response, contentLength);
-
-        return new ProxyResponseData(
-            (int)response.StatusCode,
-            response.ReasonPhrase ?? "OK",
-            headersText,
-            wrappedStream);
+        catch
+        {
+            response.Dispose();
+            throw;
+        }
     }
 
     private static string? FindHeader(IEnumerable<KeyValuePair<string, string>> headers, string name)

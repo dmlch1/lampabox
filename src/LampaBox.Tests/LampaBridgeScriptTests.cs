@@ -29,6 +29,7 @@ public sealed class LampaBridgeScriptTests
         Assert.Contains("nearEnd", script);
         Assert.Contains("setTimeout(postPlay, 50)", script);
         Assert.Contains("window.chrome.webview.postMessage", script);
+        Assert.DoesNotContain("window.__lampaBoxInterceptPlayer = false;", script);
     }
 
     [Fact]

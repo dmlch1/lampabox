@@ -186,4 +186,42 @@ public sealed class PlayerLauncherTests
         Assert.Contains("/seek=00:02:05", args);
         Assert.DoesNotContain("--fullscreen", args);
     }
+
+    [Fact]
+    public void WriteTempPlaylistFile_WhenStartFromSelectedIndex_SlicesFromEpisodeAndUsesTempDir()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"lampabox-pl-slice-{Guid.NewGuid():N}");
+        try
+        {
+            var paths = new LampaBox.Core.Models.AppPaths(tempRoot);
+            var launcher = new PlayerLauncher(
+                paths,
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<PlayerLauncher>.Instance);
+            var playlist = new[]
+            {
+                new PlaylistItem("http://127.0.0.1:8090/stream/ep1.mkv?link=abc&index=1&preload", "Ep 1"),
+                new PlaylistItem("http://127.0.0.1:8090/stream/ep2.mkv?link=abc&index=2&preload", "Ep 2"),
+                new PlaylistItem("http://127.0.0.1:8090/stream/ep3.mkv?link=abc&index=3&preload", "Ep 3")
+            };
+
+            var midReq = new PlayMediaRequest(playlist[1].Url, "Ep 2", Playlist: playlist, PlaylistIndex: 1);
+            var m3u = launcher.WriteTempPlaylistFile(midReq, startFromSelectedIndex: true);
+            Assert.NotNull(m3u);
+            Assert.StartsWith(paths.TempDirectory, m3u!, StringComparison.OrdinalIgnoreCase);
+            var content = File.ReadAllText(m3u!);
+            Assert.DoesNotContain("ep1.mkv", content);
+            Assert.Contains("ep2.mkv?link=abc&index=2&play", content);
+            Assert.Contains("ep3.mkv?link=abc&index=3&play", content);
+
+            var lastReq = new PlayMediaRequest(playlist[2].Url, "Ep 3", Playlist: playlist, PlaylistIndex: 2);
+            Assert.Null(launcher.WriteTempPlaylistFile(lastReq, startFromSelectedIndex: true));
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
 }

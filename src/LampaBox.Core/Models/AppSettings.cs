@@ -97,6 +97,7 @@ public sealed class AppPaths
     public string WebView2ProfileDirectory => Path.Combine(RootDirectory, "webview2-profile");
     public string LogsDirectory => Path.Combine(RootDirectory, "logs");
     public string UpdatesDirectory => Path.Combine(RootDirectory, "updates");
+    public string TempDirectory => Path.Combine(RootDirectory, "temp");
     public string SettingsFilePath => Path.Combine(RootDirectory, "settings.json");
     public string DefaultTorrServerExecutablePath => Path.Combine(BinDirectory, GetTorrServerBinaryName());
 
@@ -108,6 +109,7 @@ public sealed class AppPaths
         Directory.CreateDirectory(WebView2ProfileDirectory);
         Directory.CreateDirectory(LogsDirectory);
         Directory.CreateDirectory(UpdatesDirectory);
+        Directory.CreateDirectory(TempDirectory);
     }
 
     public static string GetTorrServerBinaryName()
