@@ -150,6 +150,7 @@ public sealed class PlayerLauncherTests
         Assert.Contains("--wid=123456", args);
         Assert.Contains("--osc=yes", args);
         Assert.Contains("--osd-bar=yes", args);
+        Assert.Contains("--idle=no", args);
         Assert.Contains("--alang=ru,rus,russian,en,eng", args);
         Assert.Contains("--slang=ru,rus,russian,en,eng", args);
         Assert.Contains("--playlist=C:\\temp\\current-playlist.m3u8", args);

@@ -168,9 +168,19 @@ public static class LampaBridgeScript
                     const playUrl = extractPlayUrl(data);
                     if (shouldIntercept && playUrl && window.chrome && window.chrome.webview) {
                         try {
-                            const startSeconds = data.timeline && typeof data.timeline.time === 'number'
+                            const rawTime = data.timeline && typeof data.timeline.time === 'number'
                                 ? data.timeline.time
                                 : 0;
+                            const rawDuration = data.timeline && typeof data.timeline.duration === 'number'
+                                ? data.timeline.duration
+                                : 0;
+                            const rawPercent = data.timeline && typeof data.timeline.percent === 'number'
+                                ? data.timeline.percent
+                                : 0;
+                            // If Lampa saved a near-complete timeline (e.g. 01:33:49 / 01:33:49, >= 92%),
+                            // restart from 0:00 instead of seeking straight to EOF!
+                            const nearEnd = rawPercent >= 92 || (rawDuration > 60 && rawTime >= rawDuration - 45);
+                            const startSeconds = nearEnd ? 0 : rawTime;
                             const timelineHash = data.timeline && data.timeline.hash
                                 ? String(data.timeline.hash)
                                 : '';

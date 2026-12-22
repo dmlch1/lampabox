@@ -262,6 +262,7 @@ public sealed class PlayerLauncher
                 args.Add("--osd-level=1");
                 args.Add("--osd-bar=yes");
                 args.Add("--osd-font-size=30");
+                args.Add("--idle=no");
                 args.Add("--keep-open=no");
             }
             else
