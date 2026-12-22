@@ -40,6 +40,22 @@ public sealed class JsonSettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void Load_MigratesOldExternalMpvToSingleEmbeddedPlayer()
+    {
+        var paths = new AppPaths(_tempRoot);
+        paths.EnsureDirectoriesExist();
+        File.WriteAllText(
+            paths.SettingsFilePath,
+            """{"ConfigVersion":4,"PlayerMode":"ExternalMpv"}""");
+
+        var store = new JsonSettingsStore(paths, NullLogger<JsonSettingsStore>.Instance);
+        var loaded = store.Load();
+
+        Assert.Equal(PlayerMode.EmbeddedMpv, loaded.PlayerMode);
+        Assert.Equal(AppSettings.CurrentConfigVersion, loaded.ConfigVersion);
+    }
+
+    [Fact]
     public async Task Load_PreservesExplicitMirrorsWhenConfigVersionIsCurrent()
     {
         var store = new JsonSettingsStore(new AppPaths(_tempRoot), NullLogger<JsonSettingsStore>.Instance);

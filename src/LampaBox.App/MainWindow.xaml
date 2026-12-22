@@ -127,22 +127,6 @@
 
                 <!-- Right Controls -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="Плеер"
-                               FontSize="12"
-                               Foreground="{StaticResource TextSecondary}"
-                               VerticalAlignment="Center"
-                               Margin="0,0,7,0" />
-                    <ComboBox x:Name="PlayerQuickSelector"
-                              SelectionChanged="PlayerQuickSelector_SelectionChanged"
-                              Width="166"
-                              Margin="0,0,10,0"
-                              VerticalAlignment="Center"
-                              FontSize="12">
-                        <ComboBoxItem Content="MPV (Встроенный)" Tag="Embedded" />
-                        <ComboBoxItem Content="MPV / Внешний" Tag="External" />
-                        <ComboBoxItem Content="Веб-плеер Lampa" Tag="Web" />
-                    </ComboBox>
-
                     <Button Click="HomeButton_Click"
                             Style="{StaticResource ToolbarButtonStyle}"
                             ToolTip="На главную страницу Lampa"
@@ -307,7 +291,7 @@
             <wv2:WebView2 x:Name="LampaWebView"
                           DefaultBackgroundColor="#090C12" />
 
-            <!-- Embedded MPV Player Overlay (2-row layout respects WPF HwndHost airspace) -->
+            <!-- Dedicated Vimu-style Embedded Player Overlay (2-row layout respects WPF HwndHost airspace) -->
             <Grid x:Name="EmbeddedPlayerOverlay"
                   Visibility="Collapsed"
                   Background="#05070B">
@@ -317,7 +301,7 @@
                 </Grid.RowDefinitions>
 
                 <Border Grid.Row="0"
-                        Background="{StaticResource BgSurface}"
+                        Background="#0D1119"
                         BorderBrush="{StaticResource BorderSubtle}"
                         BorderThickness="0,0,0,1"
                         Padding="14,7">
@@ -327,34 +311,116 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
-                        <TextBlock x:Name="EmbeddedPlayerTitle"
-                                   Grid.Column="0"
-                                   Text="Воспроизведение"
-                                   FontSize="13"
-                                   FontWeight="SemiBold"
-                                   VerticalAlignment="Center"
-                                   TextTrimming="CharacterEllipsis" />
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                            <TextBlock x:Name="EmbeddedPlayerTitle"
+                                       Text="Воспроизведение"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis"
+                                       MaxWidth="420" />
+                            <Border Background="#151D2B"
+                                    BorderBrush="#253248"
+                                    BorderThickness="1"
+                                    CornerRadius="5"
+                                    Padding="8,2"
+                                    Margin="10,0,0,0"
+                                    VerticalAlignment="Center">
+                                <TextBlock x:Name="EmbeddedPlayerTimeText"
+                                           Text="Буферизация..."
+                                           FontSize="11"
+                                           Foreground="{StaticResource TextSecondary}" />
+                            </Border>
+                        </StackPanel>
 
-                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="⏯"
+                                    Click="PlayPauseButton_Click"
+                                    Style="{StaticResource ToolbarButtonStyle}"
+                                    ToolTip="Пауза / Воспроизведение (Пробел)"
+                                    Padding="9,4"
+                                    Margin="0,0,5,0" />
+                            <Button Content="-10с"
+                                    Click="SeekBackButton_Click"
+                                    Style="{StaticResource ToolbarButtonStyle}"
+                                    ToolTip="Назад на 10 секунд"
+                                    Padding="8,4"
+                                    Margin="0,0,5,0" />
+                            <Button Content="+10с"
+                                    Click="SeekForwardButton_Click"
+                                    Style="{StaticResource ToolbarButtonStyle}"
+                                    ToolTip="Вперёд на 10 секунд"
+                                    Padding="8,4"
+                                    Margin="0,0,8,0" />
+                            <Button Content="Озвучка"
+                                    Click="CycleAudioButton_Click"
+                                    Style="{StaticResource ToolbarButtonStyle}"
+                                    ToolTip="Переключить аудиодорожку (как в Vimu)"
+                                    Padding="9,4"
+                                    Margin="0,0,5,0" />
+                            <Button Content="Субтитры"
+                                    Click="CycleSubButton_Click"
+                                    Style="{StaticResource ToolbarButtonStyle}"
+                                    ToolTip="Переключить субтитры"
+                                    Padding="9,4"
+                                    Margin="0,0,5,0" />
+                            <Button x:Name="SpeedButton"
+                                    Content="1.0x"
+                                    Click="CycleSpeedButton_Click"
+                                    Style="{StaticResource ToolbarButtonStyle}"
+                                    ToolTip="Скорость воспроизведения"
+                                    Padding="8,4"
+                                    Margin="0,0,8,0" />
                             <Button x:Name="NextEpisodeButton"
-                                    Content="Следующая серия"
+                                    Content="След. серия"
                                     Click="NextEpisodeButton_Click"
                                     Style="{StaticResource ToolbarButtonStyle}"
                                     Visibility="Collapsed"
-                                    Margin="0,0,8,0" />
-                            <Button Content="Во весь экран (F11)"
+                                    Padding="9,4"
+                                    Margin="0,0,6,0" />
+                            <Button Content="F11"
                                     Click="FullscreenButton_Click"
                                     Style="{StaticResource ToolbarButtonStyle}"
-                                    Margin="0,0,8,0" />
-                            <Button Content="Закрыть плеер (Esc)"
+                                    ToolTip="Во весь экран (F11)"
+                                    Padding="8,4"
+                                    Margin="0,0,6,0" />
+                            <Button Content="Назад (Esc)"
                                     Click="CloseEmbeddedPlayerButton_Click"
-                                    Style="{StaticResource PrimaryButtonStyle}" />
+                                    Style="{StaticResource PrimaryButtonStyle}"
+                                    Padding="10,4" />
                         </StackPanel>
                     </Grid>
                 </Border>
 
                 <controls:EmbeddedMpvHost x:Name="MpvHost" Grid.Row="1" />
             </Grid>
+
+            <!-- Auto-install Dedicated Player Overlay -->
+            <Border x:Name="PlayerInstallOverlay"
+                    Visibility="Collapsed"
+                    Background="#E6090C12">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Width="360">
+                    <TextBlock Text="Установка встроенного плеера LampaBox"
+                               FontSize="16"
+                               FontWeight="Bold"
+                               HorizontalAlignment="Center"
+                               Foreground="{StaticResource TextPrimary}"
+                               Margin="0,0,0,8" />
+                    <TextBlock x:Name="PlayerInstallStatusText"
+                               Text="Скачивание движка плеера (один раз)..."
+                               FontSize="12"
+                               HorizontalAlignment="Center"
+                               TextWrapping="Wrap"
+                               TextAlignment="Center"
+                               Foreground="{StaticResource TextSecondary}"
+                               Margin="0,0,0,14" />
+                    <ProgressBar x:Name="PlayerInstallProgressBar"
+                                 IsIndeterminate="True"
+                                 Minimum="0"
+                                 Maximum="100"
+                                 Height="6" />
+                </StackPanel>
+            </Border>
 
             <!-- Initial Loading Overlay -->
             <Border x:Name="WebLoadingOverlay"

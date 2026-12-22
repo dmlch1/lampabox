@@ -42,7 +42,7 @@ public sealed class AppSettings
 {
     public const string DefaultLampaUrl = "https://cf.lampa.mx";
     public const string DefaultParserUrl = "https://jr.maxvol.pro";
-    public const int CurrentConfigVersion = 4;
+    public const int CurrentConfigVersion = 5;
 
     public int ConfigVersion { get; set; }
     public string LampaUrl { get; set; } = DefaultLampaUrl;

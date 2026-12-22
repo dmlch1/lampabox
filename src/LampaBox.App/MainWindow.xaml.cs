@@ -37,13 +37,15 @@ public partial class MainWindow : Window
     private WindowState _previousWindowState = WindowState.Normal;
     private WindowStyle _previousWindowStyle = WindowStyle.SingleBorderWindow;
     private bool _allowClose;
-    private bool _isInitializingUi;
     private string? _bridgeScriptId;
 
     private Process? _embeddedMpvProcess;
     private string? _embeddedMpvPipeName;
     private bool _isExternalPlaybackActive;
     private bool _isPollingStats;
+    private bool _isInstallingPlayer;
+    private int _speedIndex;
+    private static readonly double[] PlaybackSpeeds = [1.0, 1.25, 1.5, 2.0];
     private PlaybackProgressUpdate? _pendingPlaybackProgress;
 
     public MainWindow(
@@ -360,7 +362,8 @@ public partial class MainWindow : Window
             _bridgeScriptId = null;
         }
 
-        var hasExternalPlayer = _playerLauncher.ResolvePlayer(_settings) is not null;
+        var hasExternalPlayer = _settings.PlayerMode == PlayerMode.EmbeddedMpv ||
+                                _playerLauncher.ResolvePlayer(_settings) is not null;
         var script = LampaBridgeScript.BuildInitializationScript(_settings, hasExternalPlayer);
         _bridgeScriptId = await LampaWebView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(script);
 
@@ -427,13 +430,17 @@ public partial class MainWindow : Window
                         playlistIndex);
 
                     var launched = false;
-                    if (_settings.PlayerMode == PlayerMode.EmbeddedMpv &&
-                        _playerLauncher.ResolveEmbeddedMpv(_settings) is { } embeddedMpv)
+                    if (_settings.PlayerMode == PlayerMode.EmbeddedMpv)
                     {
-                        launched = LaunchEmbeddedMpv(embeddedMpv, request);
+                        var embeddedMpv = _playerLauncher.ResolveEmbeddedMpv(_settings)
+                                          ?? await EnsureEmbeddedMpvInstalledAsync();
+                        if (embeddedMpv is not null)
+                        {
+                            launched = LaunchEmbeddedMpv(embeddedMpv, request);
+                        }
                     }
 
-                    if (!launched)
+                    if (!launched && _settings.PlayerMode != PlayerMode.EmbeddedMpv)
                     {
                         launched = await _playerLauncher.LaunchAsync(request, _settings);
                         if (launched)
@@ -459,6 +466,52 @@ public partial class MainWindow : Window
         }
     }
 
+    private async Task<DetectedPlayer?> EnsureEmbeddedMpvInstalledAsync()
+    {
+        if (_isInstallingPlayer)
+        {
+            return null;
+        }
+
+        _isInstallingPlayer = true;
+        PlayerInstallStatusText.Text = "Скачивание встроенного плеера LampaBox (выполняется один раз)...";
+        PlayerInstallProgressBar.IsIndeterminate = true;
+        PlayerInstallOverlay.Visibility = Visibility.Visible;
+
+        var progress = new Progress<DownloadProgress>(p =>
+        {
+            PlayerInstallStatusText.Text = p.Stage;
+            if (p.Percentage is { } pct)
+            {
+                PlayerInstallProgressBar.IsIndeterminate = false;
+                PlayerInstallProgressBar.Value = pct;
+            }
+        });
+
+        try
+        {
+            await _installer.InstallLatestMpvAsync(progress);
+            _playerLauncher.InvalidateDiscoveryCache();
+            UpdateSetupBanner();
+            return _playerLauncher.ResolveEmbeddedMpv(_settings);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "On-demand embedded mpv install failed.");
+            System.Windows.MessageBox.Show(
+                $"Не удалось автоматически скачать встроенный плеер:\n{ex.Message}",
+                "LampaBox",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return null;
+        }
+        finally
+        {
+            PlayerInstallOverlay.Visibility = Visibility.Collapsed;
+            _isInstallingPlayer = false;
+        }
+    }
+
     private bool LaunchEmbeddedMpv(DetectedPlayer mpvPlayer, PlayMediaRequest request)
     {
         if (!PlayerLauncher.TryValidateStreamUrl(request.Url, out var safeUri) || safeUri is null)
@@ -468,7 +521,10 @@ public partial class MainWindow : Window
 
         StopEmbeddedMpv();
 
+        _speedIndex = 0;
+        SpeedButton.Content = "1.0x";
         EmbeddedPlayerTitle.Text = request.Title;
+        EmbeddedPlayerTimeText.Text = "Буферизация...";
         NextEpisodeButton.Visibility = request.Playlist is { Count: > 1 }
             ? Visibility.Visible
             : Visibility.Collapsed;
@@ -555,12 +611,49 @@ public partial class MainWindow : Window
         LampaWebView.Focus();
     }
 
+    private async void PlayPauseButton_Click(object sender, RoutedEventArgs e)
+    {
+        await SendEmbeddedMpvCommandAsync("{\"command\":[\"cycle\",\"pause\"]}");
+    }
+
+    private async void SeekBackButton_Click(object sender, RoutedEventArgs e)
+    {
+        await SendEmbeddedMpvCommandAsync("{\"command\":[\"seek\",-10,\"relative\"]}");
+    }
+
+    private async void SeekForwardButton_Click(object sender, RoutedEventArgs e)
+    {
+        await SendEmbeddedMpvCommandAsync("{\"command\":[\"seek\",10,\"relative\"]}");
+    }
+
+    private async void CycleAudioButton_Click(object sender, RoutedEventArgs e)
+    {
+        await SendEmbeddedMpvCommandAsync("{\"command\":[\"cycle\",\"audio\"]}");
+    }
+
+    private async void CycleSubButton_Click(object sender, RoutedEventArgs e)
+    {
+        await SendEmbeddedMpvCommandAsync("{\"command\":[\"cycle\",\"sub\"]}");
+    }
+
+    private async void CycleSpeedButton_Click(object sender, RoutedEventArgs e)
+    {
+        _speedIndex = (_speedIndex + 1) % PlaybackSpeeds.Length;
+        var speed = PlaybackSpeeds[_speedIndex];
+        SpeedButton.Content = FormattableString.Invariant($"{speed:0.##}x");
+        await SendEmbeddedMpvCommandAsync(FormattableString.Invariant($"{{\"command\":[\"set_property\",\"speed\",{speed:0.##}]}}"));
+    }
+
     private async void NextEpisodeButton_Click(object sender, RoutedEventArgs e)
     {
-        if (!string.IsNullOrWhiteSpace(_embeddedMpvPipeName))
-        {
-            await PlayerLauncher.SendMpvCommandAsync(_embeddedMpvPipeName, "{\"command\":[\"playlist-next\"]}");
-        }
+        await SendEmbeddedMpvCommandAsync("{\"command\":[\"playlist-next\"]}");
+    }
+
+    private Task SendEmbeddedMpvCommandAsync(string json)
+    {
+        return !string.IsNullOrWhiteSpace(_embeddedMpvPipeName)
+            ? PlayerLauncher.SendMpvCommandAsync(_embeddedMpvPipeName, json)
+            : Task.CompletedTask;
     }
 
     private void CloseEmbeddedPlayerButton_Click(object sender, RoutedEventArgs e)
@@ -690,6 +783,13 @@ public partial class MainWindow : Window
         {
             _pendingPlaybackProgress = update;
 
+            if (!update.Ended &&
+                EmbeddedPlayerOverlay.Visibility == Visibility.Visible &&
+                update.DurationSeconds > 0)
+            {
+                EmbeddedPlayerTimeText.Text = $"{FormatClock(update.TimeSeconds)} / {FormatClock(update.DurationSeconds)}";
+            }
+
             if (update.Ended)
             {
                 _isExternalPlaybackActive = false;
@@ -813,7 +913,9 @@ public partial class MainWindow : Window
         var torrState = _torrServerManager.CurrentState.Status;
         var missingTorrServer = _settings.TorrServerMode == TorrServerMode.LocalManaged &&
                                 torrState == TorrServerStatus.MissingBinary;
-        var missingPlayer = _settings.PlayerMode != PlayerMode.BuiltInWeb && _playerLauncher.ResolvePlayer(_settings) is null;
+        var missingPlayer = _settings.PlayerMode == PlayerMode.EmbeddedMpv
+            ? _playerLauncher.ResolveEmbeddedMpv(_settings) is null
+            : _settings.PlayerMode != PlayerMode.BuiltInWeb && _playerLauncher.ResolvePlayer(_settings) is null;
 
         if (!missingTorrServer && !missingPlayer)
         {
@@ -844,25 +946,17 @@ public partial class MainWindow : Window
 
     private void SyncTopBarControls()
     {
-        _isInitializingUi = true;
-        try
-        {
-            ParserStatusText.Text = _settings.ParserEnabled
-                ? ShortHost(_settings.ParserUrl)
-                : "Парсер: выкл";
+        ParserStatusText.Text = _settings.ParserEnabled
+            ? ShortHost(_settings.ParserUrl)
+            : "Парсер: выкл";
+    }
 
-            PlayerQuickSelector.SelectedIndex = _settings.PlayerMode switch
-            {
-                PlayerMode.EmbeddedMpv => 0,
-                PlayerMode.ExternalMpv or PlayerMode.ExternalCustom => 1,
-                PlayerMode.BuiltInWeb => 2,
-                _ => 0
-            };
-        }
-        finally
-        {
-            _isInitializingUi = false;
-        }
+    private static string FormatClock(double totalSeconds)
+    {
+        var ts = TimeSpan.FromSeconds(Math.Max(0, totalSeconds));
+        return ts.TotalHours >= 1
+            ? ts.ToString(@"hh\:mm\:ss")
+            : ts.ToString(@"mm\:ss");
     }
 
     private static string ShortHost(string url)
@@ -972,28 +1066,6 @@ public partial class MainWindow : Window
         {
             await _torrServerManager.StartAsync(_settings);
         }
-    }
-
-    private async void PlayerQuickSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_isInitializingUi || PlayerQuickSelector.SelectedItem is not ComboBoxItem item)
-        {
-            return;
-        }
-
-        var tag = item.Tag as string;
-        _settings.PlayerMode = tag switch
-        {
-            "Web" => PlayerMode.BuiltInWeb,
-            "External" => string.IsNullOrWhiteSpace(_settings.CustomPlayerPath)
-                ? PlayerMode.ExternalMpv
-                : PlayerMode.ExternalCustom,
-            _ => PlayerMode.EmbeddedMpv
-        };
-
-        await _settingsStore.SaveAsync(_settings);
-        await InjectOrRefreshBridgeScriptAsync();
-        UpdateSetupBanner();
     }
 
     private void HomeButton_Click(object sender, RoutedEventArgs e)

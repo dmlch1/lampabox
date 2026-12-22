@@ -259,6 +259,9 @@ public sealed class PlayerLauncher
             {
                 args.Add($"--wid={wid}");
                 args.Add("--osc=yes");
+                args.Add("--osd-level=1");
+                args.Add("--osd-bar=yes");
+                args.Add("--osd-font-size=30");
                 args.Add("--keep-open=no");
             }
             else
@@ -274,6 +277,9 @@ public sealed class PlayerLauncher
             }
 
             args.Add("--hwdec=auto-safe");
+            args.Add("--alang=ru,rus,russian,en,eng");
+            args.Add("--slang=ru,rus,russian,en,eng");
+            args.Add("--audio-pitch-correction=yes");
             // Cap mpv demuxer RAM cache since TorrServer already buffers chunks locally.
             args.Add("--demuxer-max-bytes=64MiB");
             args.Add("--demuxer-max-back-bytes=16MiB");

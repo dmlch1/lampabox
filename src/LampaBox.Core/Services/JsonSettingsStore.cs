@@ -97,6 +97,11 @@ public sealed class JsonSettingsStore : ISettingsStore
             settings.ParserUrl = AppSettings.DefaultParserUrl;
         }
 
+        if (settings.ConfigVersion < 5 && settings.PlayerMode == PlayerMode.ExternalMpv)
+        {
+            settings.PlayerMode = PlayerMode.EmbeddedMpv;
+        }
+
         settings.ConfigVersion = AppSettings.CurrentConfigVersion;
 
         if (string.IsNullOrWhiteSpace(settings.LampaUrl) ||
