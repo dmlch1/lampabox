@@ -52,12 +52,13 @@ public sealed class PlayerLauncherTests
     }
 
     [Fact]
-    public void BuildPlayerArguments_ForMpvNetWithPlaylist_PassesPlaylistPositionally()
+    public void BuildPlayerArguments_ForMpvNetWithPlaylist_PassesDirectPlayableUrlAndReconnectFlags()
     {
         var player = new DetectedPlayer("mpv.net", @"C:\mpv\mpvnet.exe", true);
         var req = new PlayMediaRequest(
             "http://127.0.0.1:8090/stream/ep2.mkv?link=abc&index=2&preload",
             "Episode 2",
+            StartSeconds: 120,
             PlaylistIndex: 1);
         var uri = new Uri(req.Url);
 
@@ -69,9 +70,12 @@ public sealed class PlayerLauncherTests
             ipcPipeName: "net-pipe",
             playlistFilePath: @"C:\temp\current-playlist.m3u8");
 
-        Assert.Contains(@"C:\temp\current-playlist.m3u8", args);
+        Assert.Equal("http://127.0.0.1:8090/stream/ep2.mkv?link=abc&index=2&play", args[^1]);
         Assert.DoesNotContain(@"--playlist=C:\temp\current-playlist.m3u8", args);
-        Assert.Contains("--playlist-start=1", args);
+        Assert.DoesNotContain(@"C:\temp\current-playlist.m3u8", args);
+        Assert.Contains("--network-timeout=60", args);
+        Assert.Contains("--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_delay_max=5", args);
+        Assert.Contains("--hr-seek=no", args);
     }
 
     [Fact]

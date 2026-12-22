@@ -277,6 +277,11 @@ public sealed class PlayerLauncher
             // Cap mpv demuxer RAM cache since TorrServer already buffers chunks locally.
             args.Add("--demuxer-max-bytes=64MiB");
             args.Add("--demuxer-max-back-bytes=16MiB");
+            // Prevent mpv / mpv.net from dropping back to idle ("Drop a file or URL here")
+            // when TorrServer briefly pauses or reconnects on --start seek or repeat opens.
+            args.Add("--network-timeout=60");
+            args.Add("--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_delay_max=5");
+            args.Add("--hr-seek=no");
             if (!string.IsNullOrWhiteSpace(safeTitle))
             {
                 args.Add($"--force-media-title={safeTitle}");
@@ -291,10 +296,9 @@ public sealed class PlayerLauncher
                 args.Add($@"--input-ipc-server=\\.\pipe\{ipcPipeName}");
             }
 
-            if (!string.IsNullOrWhiteSpace(playlistFilePath))
+            if (isPlainMpv && !string.IsNullOrWhiteSpace(playlistFilePath))
             {
-                // mpv.net ignores '--...' flags when collecting media inputs, so pass .m3u8 positionally.
-                args.Add(isPlainMpv ? $"--playlist={playlistFilePath}" : playlistFilePath);
+                args.Add($"--playlist={playlistFilePath}");
                 if (request.PlaylistIndex > 0)
                 {
                     args.Add($"--playlist-start={request.PlaylistIndex}");
@@ -302,6 +306,8 @@ public sealed class PlayerLauncher
             }
             else
             {
+                // For mpv.net, always pass the direct stream URL so playlist/file parsing never
+                // drops back to the empty "Drop a file or URL here" window on repeat opens.
                 args.Add(playableUri.AbsoluteUri);
             }
 
@@ -366,10 +372,13 @@ public sealed class PlayerLauncher
             UseShellExecute = false
         };
 
-        foreach (var arg in BuildPlayerArguments(player, request, safeUrl, settings.FullscreenPlayer, pipeName, playlistFilePath))
+        var builtArgs = BuildPlayerArguments(player, request, safeUrl, settings.FullscreenPlayer, pipeName, playlistFilePath);
+        foreach (var arg in builtArgs)
         {
             startInfo.ArgumentList.Add(arg);
         }
+
+        _logger.LogInformation("Launching external player {Name} ({Path}) with {Count} args.", player.Name, player.ExecutablePath, builtArgs.Count);
 
         var process = new Process
         {
