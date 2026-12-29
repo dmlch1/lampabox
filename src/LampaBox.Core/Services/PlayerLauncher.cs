@@ -23,7 +23,8 @@ public sealed record PlaybackProgressUpdate(
     string? TimelineHash,
     double TimeSeconds,
     double DurationSeconds,
-    bool Ended);
+    bool Ended,
+    int? ExitCode = null);
 
 public sealed record MpvTrackInfo(
     int Id,
@@ -591,9 +592,14 @@ public sealed class PlayerLauncher
                 }, trackerCts.Token)
                 : Task.CompletedTask;
 
+            int? exitCode = null;
             try
             {
                 await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+                if (process.HasExited)
+                {
+                    exitCode = process.ExitCode;
+                }
             }
             catch (OperationCanceledException)
             {
@@ -603,7 +609,7 @@ public sealed class PlayerLauncher
             {
                 trackerCts.Cancel();
                 try { await ipcTask.ConfigureAwait(false); } catch { /* ignore */ }
-                ProgressUpdated?.Invoke(this, new PlaybackProgressUpdate(timelineHash, lastTime, lastDuration, true));
+                ProgressUpdated?.Invoke(this, new PlaybackProgressUpdate(timelineHash, lastTime, lastDuration, true, exitCode));
             }
         }
     }

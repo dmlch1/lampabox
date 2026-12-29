@@ -45,6 +45,9 @@ public partial class MainWindow : Window
     private string? _embeddedMpvPipeName;
     private IReadOnlyList<PlaylistItem>? _embeddedPlaylist;
     private int _embeddedPlaylistIndex;
+    private DateTime _embeddedMpvStartedUtc;
+    private bool _embeddedMpvStoppedByUser;
+    private readonly Queue<string> _embeddedMpvStderrTail = new();
     private int _activeExternalPlayers;
     private bool _isPollingStats;
     private bool _isInstallingPlayer;
@@ -395,12 +398,12 @@ public partial class MainWindow : Window
 
             if (typeProp.GetString() == "play")
             {
-                var url = root.TryGetProperty("url", out var urlProp) ? urlProp.GetString() : null;
-                var title = root.TryGetProperty("title", out var titleProp) ? titleProp.GetString() : "LampaBox";
+                var url = ReadJsonString(root, "url");
+                var title = ReadJsonString(root, "title") ?? "LampaBox";
                 double? startSeconds = root.TryGetProperty("startSeconds", out var startProp) && startProp.TryGetDouble(out var sec)
                     ? sec
                     : null;
-                var timelineHash = root.TryGetProperty("timelineHash", out var hashProp) ? hashProp.GetString() : null;
+                var timelineHash = ReadJsonString(root, "timelineHash");
                 var playlistIndex = root.TryGetProperty("playlistIndex", out var idxProp) && idxProp.TryGetInt32(out var idx)
                     ? idx
                     : 0;
@@ -411,13 +414,13 @@ public partial class MainWindow : Window
                     playlist = new List<PlaylistItem>();
                     foreach (var item in plProp.EnumerateArray())
                     {
-                        var itemUrl = item.TryGetProperty("url", out var iu) ? iu.GetString() : null;
-                        var itemTitle = item.TryGetProperty("title", out var it) ? it.GetString() : "Серия";
+                        var itemUrl = ReadJsonString(item, "url");
+                        var itemTitle = ReadJsonString(item, "title") ?? "Серия";
                         if (!string.IsNullOrWhiteSpace(itemUrl))
                         {
                             playlist.Add(new PlaylistItem(
                                 LocalWebBridgeProxy.RewriteVirtualStreamUrlForPlayer(itemUrl, _settings),
-                                itemTitle ?? "Серия"));
+                                itemTitle));
                         }
                     }
                 }
@@ -425,9 +428,11 @@ public partial class MainWindow : Window
                 if (!string.IsNullOrWhiteSpace(url))
                 {
                     var directUrl = LocalWebBridgeProxy.RewriteVirtualStreamUrlForPlayer(url, _settings);
+                    _logger.LogInformation("Play requested in mode {Mode}: {Title} (playlist={Count})",
+                        _settings.PlayerMode, title, playlist?.Count ?? 0);
                     var request = new PlayMediaRequest(
                         directUrl,
-                        title ?? "LampaBox",
+                        title,
                         startSeconds,
                         timelineHash,
                         playlist,
@@ -554,7 +559,9 @@ public partial class MainWindow : Window
         var startInfo = new ProcessStartInfo
         {
             FileName = mpvPlayer.ExecutablePath,
-            UseShellExecute = false
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardError = true
         };
 
         var buildArgs = PlayerLauncher.BuildPlayerArguments(
@@ -574,10 +581,32 @@ public partial class MainWindow : Window
             startInfo.ArgumentList.Add("--af=lavfi=[dynaudnorm=f=150:g=15:p=0.9]");
         }
 
+        lock (_embeddedMpvStderrTail)
+        {
+            _embeddedMpvStderrTail.Clear();
+        }
+        _embeddedMpvStoppedByUser = false;
+        _embeddedMpvStartedUtc = DateTime.UtcNow;
+
         var proc = new Process
         {
             StartInfo = startInfo,
             EnableRaisingEvents = true
+        };
+        proc.ErrorDataReceived += (_, err) =>
+        {
+            if (string.IsNullOrWhiteSpace(err.Data))
+            {
+                return;
+            }
+            lock (_embeddedMpvStderrTail)
+            {
+                if (_embeddedMpvStderrTail.Count >= 10)
+                {
+                    _embeddedMpvStderrTail.Dequeue();
+                }
+                _embeddedMpvStderrTail.Enqueue(err.Data);
+            }
         };
 
         if (!proc.Start())
@@ -586,6 +615,7 @@ public partial class MainWindow : Window
             EmbeddedPlayerOverlay.Visibility = Visibility.Collapsed;
             return false;
         }
+        proc.BeginErrorReadLine();
 
         _embeddedMpvProcess = proc;
         _embeddedMpvPipeName = pipeName;
@@ -597,8 +627,9 @@ public partial class MainWindow : Window
         return true;
     }
 
-    private void StopEmbeddedMpv(bool shuttingDown = false)
+    private void StopEmbeddedMpv(bool shuttingDown = false, bool userInitiated = true)
     {
+        _embeddedMpvStoppedByUser = userInitiated;
         var proc = _embeddedMpvProcess;
         _embeddedMpvProcess = null;
         _embeddedMpvPipeName = null;
@@ -956,13 +987,45 @@ public partial class MainWindow : Window
         {
             if (_embeddedMpvProcess is not null)
             {
-                StopEmbeddedMpv();
+                var earlyFail = !_embeddedMpvStoppedByUser &&
+                                (DateTime.UtcNow - _embeddedMpvStartedUtc).TotalSeconds < 8 &&
+                                update.TimeSeconds <= 0 &&
+                                update.DurationSeconds <= 0 &&
+                                update.ExitCode is not 0;
+                StopEmbeddedMpv(userInitiated: false);
+
+                if (earlyFail)
+                {
+                    string tail;
+                    lock (_embeddedMpvStderrTail)
+                    {
+                        tail = string.Join("\n", _embeddedMpvStderrTail);
+                    }
+                    _logger.LogWarning("Embedded mpv exited early (code={Code}). Stderr:\n{Tail}", update.ExitCode, tail);
+                    var answer = System.Windows.MessageBox.Show(
+                        $"Встроенный плеер не смог открыть поток (код {update.ExitCode?.ToString() ?? "?"})." +
+                        (string.IsNullOrWhiteSpace(tail) ? "" : $"\n\n{tail}") +
+                        "\n\nОткрыть через встроенный веб-плеер Lampa?",
+                        "LampaBox — Ошибка плеера",
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Warning);
+                    if (answer == MessageBoxResult.Yes && LampaWebView.CoreWebView2 is not null)
+                    {
+                        await LampaWebView.CoreWebView2.ExecuteScriptAsync(
+                            "if (window.__lampaBoxFallbackPlay) window.__lampaBoxFallbackPlay();");
+                    }
+                }
                 return;
             }
 
             _activeExternalPlayers = Math.Max(0, _activeExternalPlayers - 1);
             UpdateKeepAwakeState();
             UpdateWebViewMemoryState();
+
+            if (update.ExitCode is > 0 && update.TimeSeconds <= 0)
+            {
+                _logger.LogWarning("External player exited with error code {Code}.", update.ExitCode);
+            }
         }
 
             var core = LampaWebView.CoreWebView2;
@@ -1142,6 +1205,21 @@ public partial class MainWindow : Window
         ParserStatusText.Text = _settings.ParserEnabled
             ? ShortHost(_settings.ParserUrl)
             : "Парсер: выкл";
+    }
+
+    private static string? ReadJsonString(JsonElement obj, string property)
+    {
+        if (!obj.TryGetProperty(property, out var prop))
+        {
+            return null;
+        }
+
+        return prop.ValueKind switch
+        {
+            JsonValueKind.String => prop.GetString(),
+            JsonValueKind.Null or JsonValueKind.Undefined => null,
+            _ => prop.ToString()
+        };
     }
 
     private static string FormatClock(double totalSeconds)

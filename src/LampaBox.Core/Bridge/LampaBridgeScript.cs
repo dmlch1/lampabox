@@ -166,6 +166,9 @@ public static class LampaBridgeScript
                         : cfg.interceptPlayer;
 
                     const playUrl = extractPlayUrl(data);
+                    if (shouldIntercept && !playUrl) {
+                        console.warn('[LampaBox] Player.play called without stream URL:', data);
+                    }
                     if (shouldIntercept && playUrl && window.chrome && window.chrome.webview) {
                         try {
                             const rawTime = data.timeline && typeof data.timeline.time === 'number'
@@ -208,7 +211,7 @@ public static class LampaBridgeScript
                                 window.chrome.webview.postMessage({
                                     type: 'play',
                                     url: playUrl,
-                                    title: data.title || document.title || 'LampaBox',
+                                    title: String((data && data.title) || document.title || 'LampaBox'),
                                     startSeconds: startSeconds,
                                     timelineHash: timelineHash,
                                     playlist: effectivePlaylist.length > 1 ? effectivePlaylist : null,

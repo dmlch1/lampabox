@@ -8,3 +8,4 @@ publish/
 *.log
 *.exe
 *.db
+graphify-out/
