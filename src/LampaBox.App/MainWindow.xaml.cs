@@ -38,6 +38,8 @@ public partial class MainWindow : Window
     private WindowStyle _previousWindowStyle = WindowStyle.SingleBorderWindow;
     private bool _allowClose;
     private string? _bridgeScriptId;
+    private int _fullscreenHintVersion;
+    private WindowState _stateBeforeTray = WindowState.Normal;
 
     private Process? _embeddedMpvProcess;
     private string? _embeddedMpvPipeName;
@@ -538,7 +540,10 @@ public partial class MainWindow : Window
             return false;
         }
 
-        var playlistPath = _playerLauncher.WriteTempPlaylistFile(request);
+        var playlistPath = _playerLauncher.WriteTempPlaylistFile(request, startFromSelectedIndex: false, out var adjustedPlaylistIndex);
+        var adjustedRequest = adjustedPlaylistIndex == request.PlaylistIndex
+            ? request
+            : request with { PlaylistIndex = adjustedPlaylistIndex };
         var pipeName = $"lampabox-mpv-{Guid.NewGuid():N}";
         var startInfo = new ProcessStartInfo
         {
@@ -548,7 +553,7 @@ public partial class MainWindow : Window
 
         foreach (var arg in PlayerLauncher.BuildPlayerArguments(
                      mpvPlayer,
-                     request,
+                     adjustedRequest,
                      safeUri,
                      fullscreen: false,
                      ipcPipeName: pipeName,
@@ -581,7 +586,7 @@ public partial class MainWindow : Window
         return true;
     }
 
-    private void StopEmbeddedMpv()
+    private void StopEmbeddedMpv(bool shuttingDown = false)
     {
         var proc = _embeddedMpvProcess;
         _embeddedMpvProcess = null;
@@ -604,11 +609,18 @@ public partial class MainWindow : Window
 
         EmbeddedPlayerOverlay.Visibility = Visibility.Collapsed;
         NextEpisodeButton.Visibility = Visibility.Collapsed;
+
+        if (shuttingDown)
+        {
+            PowerManager.SetKeepAwake(false);
+            return;
+        }
+
         ResumeWebViewIfSuspended();
         LampaWebView.Visibility = Visibility.Visible;
         UpdateKeepAwakeState();
         UpdateWebViewMemoryState();
-        _ = FlushPendingProgressAsync();
+        _ = FlushPendingProgressAfterResumeAsync();
         LampaWebView.Focus();
     }
 
@@ -791,18 +803,18 @@ public partial class MainWindow : Window
                 EmbeddedPlayerTimeText.Text = $"{FormatClock(update.TimeSeconds)} / {FormatClock(update.DurationSeconds)}";
             }
 
-            if (update.Ended)
+        if (update.Ended)
+        {
+            if (_embeddedMpvProcess is not null)
             {
-                if (_embeddedMpvProcess is not null)
-                {
-                    StopEmbeddedMpv();
-                    return;
-                }
-
-                _activeExternalPlayers = Math.Max(0, _activeExternalPlayers - 1);
-                UpdateKeepAwakeState();
-                UpdateWebViewMemoryState();
+                StopEmbeddedMpv();
+                return;
             }
+
+            _activeExternalPlayers = Math.Max(0, _activeExternalPlayers - 1);
+            UpdateKeepAwakeState();
+            UpdateWebViewMemoryState();
+        }
 
             var core = LampaWebView.CoreWebView2;
             if (core is null || (core.IsSuspended && !update.Ended))
@@ -817,6 +829,22 @@ public partial class MainWindow : Window
 
             await FlushPendingProgressAsync();
         });
+    }
+
+    private async Task FlushPendingProgressAfterResumeAsync()
+    {
+        var core = LampaWebView.CoreWebView2;
+        if (core is null || _pendingPlaybackProgress is null)
+        {
+            return;
+        }
+
+        for (var i = 0; i < 10 && core.IsSuspended; i++)
+        {
+            await Task.Delay(100);
+        }
+
+        await FlushPendingProgressAsync();
     }
 
     private async Task FlushPendingProgressAsync()
@@ -1074,10 +1102,12 @@ public partial class MainWindow : Window
             var url = LocalWebBridgeProxy.GetEffectiveTorrServerBaseUrl(_settings);
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
         }
-        else if (state.Status == TorrServerStatus.MissingBinary && _settings.TorrServerMode == TorrServerMode.LocalManaged)
+        if (state.Status == TorrServerStatus.MissingBinary && _settings.TorrServerMode == TorrServerMode.LocalManaged)
         {
             if (InstallTorrServerButton.IsEnabled)
             {
+                SetupBanner.Visibility = Visibility.Visible;
+                InstallTorrServerButton.Visibility = Visibility.Visible;
                 InstallTorrServerButton_Click(sender, e);
             }
         }
@@ -1204,12 +1234,18 @@ public partial class MainWindow : Window
             _previousWindowState = WindowState;
             _previousWindowStyle = WindowStyle;
             TopToolbar.Visibility = Visibility.Collapsed;
+            // Reset through Normal so WPF reliably covers the taskbar when already maximized.
+            if (WindowState == WindowState.Maximized)
+            {
+                WindowState = WindowState.Normal;
+            }
             WindowStyle = WindowStyle.None;
             WindowState = WindowState.Maximized;
             _ = ShowFullscreenHintAsync();
         }
         else
         {
+            _fullscreenHintVersion++;
             FullscreenHintToast.Visibility = Visibility.Collapsed;
             TopToolbar.Visibility = Visibility.Visible;
             WindowStyle = _previousWindowStyle;
@@ -1219,9 +1255,10 @@ public partial class MainWindow : Window
 
     private async Task ShowFullscreenHintAsync()
     {
+        var version = ++_fullscreenHintVersion;
         FullscreenHintToast.Visibility = Visibility.Visible;
         await Task.Delay(2500);
-        if (_isFullscreen)
+        if (_isFullscreen && _fullscreenHintVersion == version)
         {
             FullscreenHintToast.Visibility = Visibility.Collapsed;
         }
@@ -1236,7 +1273,7 @@ public partial class MainWindow : Window
         Icon trayIcon;
         try
         {
-            var iconStream = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app.ico"))?.Stream;
+            using var iconStream = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app.ico"))?.Stream;
             trayIcon = iconStream is not null ? new Icon(iconStream) : SystemIcons.Application;
         }
         catch
@@ -1259,7 +1296,7 @@ public partial class MainWindow : Window
         ResumeWebViewIfSuspended();
         LampaWebView.Visibility = Visibility.Visible;
         Show();
-        WindowState = WindowState.Normal;
+        WindowState = _isFullscreen ? WindowState.Maximized : (_stateBeforeTray == WindowState.Minimized ? WindowState.Normal : _stateBeforeTray);
         Activate();
         UpdateWebViewMemoryState();
         if (_trayIcon is not null)
@@ -1279,6 +1316,7 @@ public partial class MainWindow : Window
         if (!_allowClose && _settings.MinimizeToTrayOnClose)
         {
             e.Cancel = true;
+            _stateBeforeTray = WindowState;
             LampaWebView.Visibility = Visibility.Hidden;
             Hide();
             _ = SuspendWebViewAsync();
@@ -1291,7 +1329,7 @@ public partial class MainWindow : Window
 
         _statsTimer.Stop();
         _gamepadNavigator.Dispose();
-        StopEmbeddedMpv();
+        StopEmbeddedMpv(shuttingDown: true);
         PowerManager.SetKeepAwake(false);
 
         try

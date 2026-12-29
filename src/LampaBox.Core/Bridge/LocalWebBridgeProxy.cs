@@ -257,11 +257,15 @@ public sealed class LocalWebBridgeProxy
         return null;
     }
 
+    private static string SanitizeHeaderValue(string value) =>
+        value.Replace("\r", string.Empty).Replace("\n", string.Empty).Trim();
+
     private static string BuildCorsHeaders(string contentType, string? requestOrigin)
     {
-        var allowOrigin = string.IsNullOrWhiteSpace(requestOrigin)
+        var safeOrigin = string.IsNullOrWhiteSpace(requestOrigin) ? null : SanitizeHeaderValue(requestOrigin);
+        var allowOrigin = safeOrigin is null
             ? "Access-Control-Allow-Origin: *\r\n"
-            : $"Access-Control-Allow-Origin: {requestOrigin}\r\nAccess-Control-Allow-Credentials: true\r\nVary: Origin\r\n";
+            : $"Access-Control-Allow-Origin: {safeOrigin}\r\nAccess-Control-Allow-Credentials: true\r\nVary: Origin\r\n";
 
         return allowOrigin +
                "Access-Control-Allow-Methods: GET, POST, PUT, DELETE, HEAD, OPTIONS\r\n" +

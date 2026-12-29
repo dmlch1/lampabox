@@ -189,11 +189,11 @@ public sealed class TorrServerManager : IAsyncDisposable
                 await Task.Delay(250, waitCts.Token).ConfigureAwait(false);
             }
 
-            return UpdateState(TorrServerStatus.Error, "Таймаут запуска TorrServer", port);
+            return CleanupTimedOutProcess(process, "Таймаут запуска TorrServer", port);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return UpdateState(TorrServerStatus.Error, "Таймаут запуска TorrServer", settings.TorrServerPort);
+            return CleanupTimedOutProcess(_process, "Таймаут запуска TorrServer", settings.TorrServerPort);
         }
         catch (Exception ex)
         {
@@ -241,6 +241,34 @@ public sealed class TorrServerManager : IAsyncDisposable
         {
             _lifecycleLock.Release();
         }
+    }
+
+    private TorrServerState CleanupTimedOutProcess(Process? process, string message, int port)
+    {
+        if (process is not null)
+        {
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+            }
+            catch
+            {
+                // Ignore cleanup errors on timed-out startup
+            }
+            finally
+            {
+                if (ReferenceEquals(_process, process))
+                {
+                    _process = null;
+                }
+                process.Dispose();
+            }
+        }
+
+        return UpdateState(TorrServerStatus.Error, message, port);
     }
 
     private TorrServerState UpdateState(TorrServerStatus status, string message, int port)

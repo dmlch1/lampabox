@@ -204,8 +204,12 @@ public sealed class PlayerLauncher
             .FirstOrDefault(p => GetExecutableFileName(p.ExecutablePath).Equals("mpv.exe", StringComparison.OrdinalIgnoreCase));
     }
 
-    public string? WriteTempPlaylistFile(PlayMediaRequest request, bool startFromSelectedIndex = false)
+    public string? WriteTempPlaylistFile(PlayMediaRequest request, bool startFromSelectedIndex = false) =>
+        WriteTempPlaylistFile(request, startFromSelectedIndex, out _);
+
+    public string? WriteTempPlaylistFile(PlayMediaRequest request, bool startFromSelectedIndex, out int adjustedStartIndex)
     {
+        adjustedStartIndex = 0;
         if (request.Playlist is not { Count: > 1 })
         {
             return null;
@@ -221,6 +225,10 @@ public sealed class PlayerLauncher
             var item = request.Playlist[i];
             if (TryValidateStreamUrl(item.Url, out var safeUri) && safeUri is not null)
             {
+                if (!startFromSelectedIndex && i == request.PlaylistIndex)
+                {
+                    adjustedStartIndex = validEntries.Count;
+                }
                 validEntries.Add(new PlaylistItem(NormalizePlayableUri(safeUri).AbsoluteUri, SanitizeTitle(item.Title)));
             }
         }
@@ -389,7 +397,13 @@ public sealed class PlayerLauncher
             return Task.FromResult(false);
         }
 
-        var playlistFilePath = WriteTempPlaylistFile(request, startFromSelectedIndex: !player.IsMpvCompatible);
+        var playlistFilePath = WriteTempPlaylistFile(
+            request,
+            startFromSelectedIndex: !player.IsMpvCompatible,
+            out var adjustedPlaylistIndex);
+        var adjustedRequest = adjustedPlaylistIndex == request.PlaylistIndex
+            ? request
+            : request with { PlaylistIndex = adjustedPlaylistIndex };
         var pipeName = player.IsMpvCompatible ? $"lampabox-mpv-{Guid.NewGuid():N}" : null;
 
         var startInfo = new ProcessStartInfo
@@ -398,7 +412,7 @@ public sealed class PlayerLauncher
             UseShellExecute = false
         };
 
-        var builtArgs = BuildPlayerArguments(player, request, safeUrl, settings.FullscreenPlayer, pipeName, playlistFilePath);
+        var builtArgs = BuildPlayerArguments(player, adjustedRequest, safeUrl, settings.FullscreenPlayer, pipeName, playlistFilePath);
         foreach (var arg in builtArgs)
         {
             startInfo.ArgumentList.Add(arg);
