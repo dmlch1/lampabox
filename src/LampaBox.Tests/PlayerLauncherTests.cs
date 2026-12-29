@@ -153,9 +153,34 @@ public sealed class PlayerLauncherTests
         Assert.Contains("--idle=no", args);
         Assert.Contains("--alang=ru,rus,russian,en,eng", args);
         Assert.Contains("--slang=ru,rus,russian,en,eng", args);
+        Assert.Contains("--load-unsafe-playlists=yes", args);
         Assert.Contains("--playlist=C:\\temp\\current-playlist.m3u8", args);
         Assert.Contains("--playlist-start=1", args);
         Assert.DoesNotContain("--force-window=immediate", args);
+    }
+
+    [Fact]
+    public void BuildPlayerArguments_WhenEmbeddedSafeFallbackMode_UsesHwdecNoDirectUrlAndSkipsOptionalFilters()
+    {
+        var player = new DetectedPlayer("mpv", @"C:\mpv\mpv.exe", true);
+        var req = new PlayMediaRequest("http://127.0.0.1:8090/stream/film.mkv?link=abc&index=1&preload", "Matrix");
+        var uri = new Uri(req.Url);
+
+        var args = PlayerLauncher.BuildPlayerArguments(
+            player,
+            req,
+            uri,
+            fullscreen: false,
+            ipcPipeName: "embed-pipe",
+            playlistFilePath: @"C:\temp\current-playlist.m3u8",
+            embedWindowHandle: 123456,
+            safeFallbackMode: true);
+
+        Assert.Contains("--hwdec=no", args);
+        Assert.DoesNotContain("--tone-mapping=bt.2446a", args);
+        Assert.DoesNotContain("--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_delay_max=5", args);
+        Assert.DoesNotContain(@"--playlist=C:\temp\current-playlist.m3u8", args);
+        Assert.Equal("http://127.0.0.1:8090/stream/film.mkv?link=abc&index=1&play", args[^1]);
     }
 
     [Fact]

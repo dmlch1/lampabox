@@ -265,7 +265,8 @@ public sealed class PlayerLauncher
         bool fullscreen,
         string? ipcPipeName,
         string? playlistFilePath = null,
-        nint? embedWindowHandle = null)
+        nint? embedWindowHandle = null,
+        bool safeFallbackMode = false)
     {
         var args = new List<string>();
         var safeTitle = SanitizeTitle(request.Title);
@@ -299,19 +300,25 @@ public sealed class PlayerLauncher
                 }
             }
 
-            args.Add("--hwdec=auto-safe");
+            args.Add(safeFallbackMode ? "--hwdec=no" : "--hwdec=auto-safe");
             args.Add("--alang=ru,rus,russian,en,eng");
             args.Add("--slang=ru,rus,russian,en,eng");
             args.Add("--audio-pitch-correction=yes");
-            args.Add("--tone-mapping=bt.2446a");
-            args.Add("--tone-mapping-mode=auto");
+            if (!safeFallbackMode)
+            {
+                args.Add("--tone-mapping=bt.2446a");
+                args.Add("--tone-mapping-mode=auto");
+            }
             // Cap mpv demuxer RAM cache since TorrServer already buffers chunks locally.
             args.Add("--demuxer-max-bytes=64MiB");
             args.Add("--demuxer-max-back-bytes=16MiB");
             // Prevent mpv / mpv.net from dropping back to idle ("Drop a file or URL here")
             // when TorrServer briefly pauses or reconnects on --start seek or repeat opens.
             args.Add("--network-timeout=60");
-            args.Add("--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_delay_max=5");
+            if (!safeFallbackMode)
+            {
+                args.Add("--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_delay_max=5");
+            }
             args.Add("--hr-seek=no");
             if (!string.IsNullOrWhiteSpace(safeTitle))
             {
@@ -327,8 +334,9 @@ public sealed class PlayerLauncher
                 args.Add($@"--input-ipc-server=\\.\pipe\{ipcPipeName}");
             }
 
-            if (isPlainMpv && !string.IsNullOrWhiteSpace(playlistFilePath))
+            if (isPlainMpv && !safeFallbackMode && !string.IsNullOrWhiteSpace(playlistFilePath))
             {
+                args.Add("--load-unsafe-playlists=yes");
                 args.Add($"--playlist={playlistFilePath}");
                 if (request.PlaylistIndex > 0)
                 {

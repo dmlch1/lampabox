@@ -47,6 +47,9 @@ public partial class MainWindow : Window
     private int _embeddedPlaylistIndex;
     private DateTime _embeddedMpvStartedUtc;
     private bool _embeddedMpvStoppedByUser;
+    private bool _embeddedSafeRetryAttempted;
+    private DetectedPlayer? _lastEmbeddedPlayer;
+    private PlayMediaRequest? _lastEmbeddedRequest;
     private readonly Queue<string> _embeddedMpvStderrTail = new();
     private int _activeExternalPlayers;
     private bool _isPollingStats;
@@ -521,7 +524,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private bool LaunchEmbeddedMpv(DetectedPlayer mpvPlayer, PlayMediaRequest request)
+    private bool LaunchEmbeddedMpv(DetectedPlayer mpvPlayer, PlayMediaRequest request, bool safeFallbackMode = false)
     {
         if (!PlayerLauncher.TryValidateStreamUrl(request.Url, out var safeUri) || safeUri is null)
         {
@@ -529,6 +532,10 @@ public partial class MainWindow : Window
         }
 
         StopEmbeddedMpv();
+
+        _lastEmbeddedPlayer = mpvPlayer;
+        _lastEmbeddedRequest = request;
+        _embeddedSafeRetryAttempted = safeFallbackMode;
 
         _speedIndex = 0;
         SpeedButton.Content = "1.0x";
@@ -551,8 +558,11 @@ public partial class MainWindow : Window
             return false;
         }
 
-        var playlistPath = _playerLauncher.WriteTempPlaylistFile(request, startFromSelectedIndex: false, out var adjustedPlaylistIndex);
-        var adjustedRequest = adjustedPlaylistIndex == request.PlaylistIndex
+        var adjustedPlaylistIndex = 0;
+        var playlistPath = safeFallbackMode
+            ? null
+            : _playerLauncher.WriteTempPlaylistFile(request, startFromSelectedIndex: false, out adjustedPlaylistIndex);
+        var adjustedRequest = safeFallbackMode || playlistPath is null || adjustedPlaylistIndex == request.PlaylistIndex
             ? request
             : request with { PlaylistIndex = adjustedPlaylistIndex };
         var pipeName = $"lampabox-mpv-{Guid.NewGuid():N}";
@@ -561,6 +571,7 @@ public partial class MainWindow : Window
             FileName = mpvPlayer.ExecutablePath,
             UseShellExecute = false,
             CreateNoWindow = true,
+            RedirectStandardOutput = true,
             RedirectStandardError = true
         };
 
@@ -571,12 +582,13 @@ public partial class MainWindow : Window
                      fullscreen: false,
                      ipcPipeName: pipeName,
                      playlistFilePath: playlistPath,
-                     embedWindowHandle: hwnd);
+                     embedWindowHandle: hwnd,
+                     safeFallbackMode: safeFallbackMode);
         foreach (var arg in buildArgs)
         {
             startInfo.ArgumentList.Add(arg);
         }
-        if (_settings.EnableNightAudioMode)
+        if (!safeFallbackMode && _settings.EnableNightAudioMode)
         {
             startInfo.ArgumentList.Add("--af=lavfi=[dynaudnorm=f=150:g=15:p=0.9]");
         }
@@ -593,21 +605,23 @@ public partial class MainWindow : Window
             StartInfo = startInfo,
             EnableRaisingEvents = true
         };
-        proc.ErrorDataReceived += (_, err) =>
+        void AppendMpvLine(object? _, DataReceivedEventArgs line)
         {
-            if (string.IsNullOrWhiteSpace(err.Data))
+            if (string.IsNullOrWhiteSpace(line.Data))
             {
                 return;
             }
             lock (_embeddedMpvStderrTail)
             {
-                if (_embeddedMpvStderrTail.Count >= 10)
+                if (_embeddedMpvStderrTail.Count >= 12)
                 {
                     _embeddedMpvStderrTail.Dequeue();
                 }
-                _embeddedMpvStderrTail.Enqueue(err.Data);
+                _embeddedMpvStderrTail.Enqueue(line.Data);
             }
-        };
+        }
+        proc.OutputDataReceived += AppendMpvLine;
+        proc.ErrorDataReceived += AppendMpvLine;
 
         if (!proc.Start())
         {
@@ -615,6 +629,7 @@ public partial class MainWindow : Window
             EmbeddedPlayerOverlay.Visibility = Visibility.Collapsed;
             return false;
         }
+        proc.BeginOutputReadLine();
         proc.BeginErrorReadLine();
 
         _embeddedMpvProcess = proc;
@@ -1001,7 +1016,20 @@ public partial class MainWindow : Window
                     {
                         tail = string.Join("\n", _embeddedMpvStderrTail);
                     }
-                    _logger.LogWarning("Embedded mpv exited early (code={Code}). Stderr:\n{Tail}", update.ExitCode, tail);
+                    _logger.LogWarning("Embedded mpv exited early (code={Code}, safeMode={Safe}). Output:\n{Tail}",
+                        update.ExitCode, _embeddedSafeRetryAttempted, tail);
+
+                    if (!_embeddedSafeRetryAttempted &&
+                        _lastEmbeddedPlayer is not null &&
+                        _lastEmbeddedRequest is not null)
+                    {
+                        _logger.LogInformation("Retrying embedded mpv in safe fallback mode (direct URL, no tone-mapping/lavfi/hwdec).");
+                        if (LaunchEmbeddedMpv(_lastEmbeddedPlayer, _lastEmbeddedRequest, safeFallbackMode: true))
+                        {
+                            return;
+                        }
+                    }
+
                     var answer = System.Windows.MessageBox.Show(
                         $"Встроенный плеер не смог открыть поток (код {update.ExitCode?.ToString() ?? "?"})." +
                         (string.IsNullOrWhiteSpace(tail) ? "" : $"\n\n{tail}") +
@@ -1132,6 +1160,10 @@ public partial class MainWindow : Window
 
             core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low;
             await core.TrySuspendAsync();
+            if (LampaWebView.Visibility == Visibility.Visible && core.IsSuspended)
+            {
+                core.Resume();
+            }
         }
         catch
         {
@@ -1377,6 +1409,11 @@ public partial class MainWindow : Window
             var oldRam = _settings.UseRamCache;
             var oldCacheMb = _settings.RamCacheMb;
             var oldUrl = _settings.LampaUrl;
+            var oldParserEnabled = _settings.ParserEnabled;
+            var oldParserUrl = _settings.ParserUrl;
+            var oldParserKey = _settings.ParserApiKey;
+            var oldAutoConfig = _settings.AutoConfigureLampa;
+            var oldForceBridge = _settings.ForceBridgeSettings;
 
             _settings = dialog.UpdatedSettings;
             await _settingsStore.SaveAsync(_settings);
@@ -1384,6 +1421,7 @@ public partial class MainWindow : Window
             _gamepadNavigator.IsEnabled = _settings.EnableGamepadNavigation;
             _playerLauncher.InvalidateDiscoveryCache();
             SyncTopBarControls();
+            ResumeWebViewIfSuspended();
             await InjectOrRefreshBridgeScriptAsync(forceApplyNow: dialog.ApplyConfigToLampaNow);
 
             var torrChanged = oldMode != _settings.TorrServerMode ||
@@ -1392,6 +1430,12 @@ public partial class MainWindow : Window
                               !string.Equals(oldExe, _settings.TorrServerExecutablePath, StringComparison.OrdinalIgnoreCase) ||
                               oldRam != _settings.UseRamCache ||
                               oldCacheMb != _settings.RamCacheMb;
+
+            var parserOrBridgeChanged = oldParserEnabled != _settings.ParserEnabled ||
+                                        !string.Equals(oldParserUrl, _settings.ParserUrl, StringComparison.OrdinalIgnoreCase) ||
+                                        !string.Equals(oldParserKey, _settings.ParserApiKey, StringComparison.Ordinal) ||
+                                        oldAutoConfig != _settings.AutoConfigureLampa ||
+                                        oldForceBridge != _settings.ForceBridgeSettings;
 
             var shouldStartTorr = (_settings.AutoStartTorrServer || _settings.TorrServerMode == TorrServerMode.RemoteUrl) &&
                                 (torrChanged || _torrServerManager.CurrentState.Status == TorrServerStatus.Stopped);
@@ -1409,7 +1453,7 @@ public partial class MainWindow : Window
             {
                 LampaWebView.CoreWebView2?.Navigate(_settings.LampaUrl);
             }
-            else if (!dialog.ApplyConfigToLampaNow)
+            else if (!dialog.ApplyConfigToLampaNow && (torrChanged || parserOrBridgeChanged))
             {
                 LampaWebView.CoreWebView2?.Reload();
             }
