@@ -1171,7 +1171,11 @@ public partial class MainWindow : Window
 
     private void Window_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (e.Key == Key.F11)
+        var isAltEnter = e.Key == Key.System
+                         && e.SystemKey == Key.Enter
+                         && (Keyboard.Modifiers & ModifierKeys.Alt) == ModifierKeys.Alt;
+
+        if (e.Key == Key.F11 || isAltEnter)
         {
             SetFullscreen(!_isFullscreen);
             e.Handled = true;
@@ -1183,11 +1187,7 @@ public partial class MainWindow : Window
                 StopEmbeddedMpv();
                 e.Handled = true;
             }
-            else if (_isFullscreen)
-            {
-                SetFullscreen(false);
-                e.Handled = true;
-            }
+            // Do not exit fullscreen on Esc: let Lampa handle Back navigation inside fullscreen.
         }
     }
 

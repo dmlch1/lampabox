@@ -455,7 +455,7 @@
                     CornerRadius="20"
                     Padding="16,7"
                     IsHitTestVisible="False">
-                <TextBlock Text="Полноэкранный режим  •  Нажмите F11 или Esc, чтобы вернуть панель"
+                <TextBlock Text="Полноэкранный режим  •  F11 или Alt+Enter — вернуть панель  •  Esc — назад в меню"
                            FontSize="12"
                            Foreground="#E8EEF8" />
             </Border>
