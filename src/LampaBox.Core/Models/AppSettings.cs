@@ -67,6 +67,8 @@ public sealed class AppSettings
     public PlayerMode PlayerMode { get; set; } = PlayerMode.EmbeddedMpv;
     public string? CustomPlayerPath { get; set; }
     public bool FullscreenPlayer { get; set; } = true;
+    public bool EnableHdrToneMapping { get; set; } = true;
+    public bool EnableNightAudioMode { get; set; } = false;
 
     public bool PreventSleepDuringPlayback { get; set; } = true;
     public bool EnableGamepadNavigation { get; set; } = true;

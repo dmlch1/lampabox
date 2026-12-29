@@ -25,6 +25,12 @@ public sealed record PlaybackProgressUpdate(
     double DurationSeconds,
     bool Ended);
 
+public sealed record MpvTrackInfo(
+    int Id,
+    string Type,
+    string DisplayName,
+    bool IsSelected);
+
 /// <summary>
 /// Discovers external media players on Windows, builds playlist/IPC arguments, and tracks MPV playback progress.
 /// </summary>
@@ -296,6 +302,8 @@ public sealed class PlayerLauncher
             args.Add("--alang=ru,rus,russian,en,eng");
             args.Add("--slang=ru,rus,russian,en,eng");
             args.Add("--audio-pitch-correction=yes");
+            args.Add("--tone-mapping=bt.2446a");
+            args.Add("--tone-mapping-mode=auto");
             // Cap mpv demuxer RAM cache since TorrServer already buffers chunks locally.
             args.Add("--demuxer-max-bytes=64MiB");
             args.Add("--demuxer-max-back-bytes=16MiB");
@@ -459,6 +467,105 @@ public sealed class PlayerLauncher
         catch
         {
             return false;
+        }
+    }
+
+    public static async Task<IReadOnlyList<MpvTrackInfo>> QueryMpvTracksAsync(
+        string pipeName,
+        string trackType,
+        CancellationToken cancellationToken = default)
+    {
+        if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(pipeName))
+        {
+            return [];
+        }
+
+        try
+        {
+            using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            await pipe.ConnectAsync(500, cancellationToken).ConfigureAwait(false);
+            using var reader = new StreamReader(pipe, Encoding.UTF8, leaveOpen: true);
+            using var writer = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+
+            await writer.WriteLineAsync("{\"command\":[\"get_property\",\"track-list\"]}".AsMemory(), cancellationToken).ConfigureAwait(false);
+
+            for (var attempt = 0; attempt < 8; attempt++)
+            {
+                var line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+                if (line is null)
+                {
+                    break;
+                }
+
+                using var doc = JsonDocument.Parse(line);
+                if (!doc.RootElement.TryGetProperty("error", out var err) ||
+                    err.GetString() != "success" ||
+                    !doc.RootElement.TryGetProperty("data", out var data) ||
+                    data.ValueKind != JsonValueKind.Array)
+                {
+                    continue;
+                }
+
+                var result = new List<MpvTrackInfo>();
+                foreach (var item in data.EnumerateArray())
+                {
+                    var type = item.TryGetProperty("type", out var tp) ? tp.GetString() : null;
+                    if (!string.Equals(type, trackType, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    var id = item.TryGetProperty("id", out var idp) && idp.TryGetInt32(out var idVal) ? idVal : 0;
+                    if (id <= 0)
+                    {
+                        continue;
+                    }
+
+                    var title = item.TryGetProperty("title", out var tlp) ? tlp.GetString() : null;
+                    var lang = item.TryGetProperty("lang", out var lgp) ? lgp.GetString() : null;
+                    var codec = item.TryGetProperty("codec", out var cdp) ? cdp.GetString() : null;
+                    var selected = item.TryGetProperty("selected", out var slp) && slp.ValueKind == JsonValueKind.True;
+
+                    var parts = new List<string>();
+                    if (!string.IsNullOrWhiteSpace(title)) parts.Add(title.Trim());
+                    if (!string.IsNullOrWhiteSpace(lang)) parts.Add(lang.Trim().ToUpperInvariant());
+                    if (!string.IsNullOrWhiteSpace(codec)) parts.Add(codec.Trim().ToUpperInvariant());
+
+                    var label = parts.Count > 0 ? string.Join(" • ", parts) : $"Дорожка #{id}";
+                    result.Add(new MpvTrackInfo(id, type!, label, selected));
+                }
+
+                return result;
+            }
+        }
+        catch
+        {
+            // Ignore transient IPC read errors
+        }
+
+        return [];
+    }
+
+    public static async Task<double?> QueryMpvBufferSecondsAsync(
+        string pipeName,
+        CancellationToken cancellationToken = default)
+    {
+        if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(pipeName))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            await pipe.ConnectAsync(300, cancellationToken).ConfigureAwait(false);
+            using var reader = new StreamReader(pipe, Encoding.UTF8, leaveOpen: true);
+            using var writer = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+            return await QueryMpvDoubleAsync(writer, reader, "demuxer-cache-duration", cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            return null;
         }
     }
 

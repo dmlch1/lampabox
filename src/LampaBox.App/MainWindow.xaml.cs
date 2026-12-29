@@ -43,6 +43,8 @@ public partial class MainWindow : Window
 
     private Process? _embeddedMpvProcess;
     private string? _embeddedMpvPipeName;
+    private IReadOnlyList<PlaylistItem>? _embeddedPlaylist;
+    private int _embeddedPlaylistIndex;
     private int _activeExternalPlayers;
     private bool _isPollingStats;
     private bool _isInstallingPlayer;
@@ -525,11 +527,15 @@ public partial class MainWindow : Window
 
         _speedIndex = 0;
         SpeedButton.Content = "1.0x";
+        _embeddedPlaylist = request.Playlist;
+        _embeddedPlaylistIndex = request.PlaylistIndex;
         EmbeddedPlayerTitle.Text = request.Title;
         EmbeddedPlayerTimeText.Text = "Буферизация...";
-        NextEpisodeButton.Visibility = request.Playlist is { Count: > 1 }
-            ? Visibility.Visible
-            : Visibility.Collapsed;
+        EmbeddedPlayerTopBar.Visibility = Visibility.Visible;
+        NightAudioButton.Content = _settings.EnableNightAudioMode ? "Ночной ✓" : "Ночной";
+        var hasPlaylist = request.Playlist is { Count: > 1 };
+        EpisodesButton.Visibility = hasPlaylist ? Visibility.Visible : Visibility.Collapsed;
+        NextEpisodeButton.Visibility = hasPlaylist ? Visibility.Visible : Visibility.Collapsed;
         EmbeddedPlayerOverlay.Visibility = Visibility.Visible;
         EmbeddedPlayerOverlay.UpdateLayout();
 
@@ -551,16 +557,21 @@ public partial class MainWindow : Window
             UseShellExecute = false
         };
 
-        foreach (var arg in PlayerLauncher.BuildPlayerArguments(
+        var buildArgs = PlayerLauncher.BuildPlayerArguments(
                      mpvPlayer,
                      adjustedRequest,
                      safeUri,
                      fullscreen: false,
                      ipcPipeName: pipeName,
                      playlistFilePath: playlistPath,
-                     embedWindowHandle: hwnd))
+                     embedWindowHandle: hwnd);
+        foreach (var arg in buildArgs)
         {
             startInfo.ArgumentList.Add(arg);
+        }
+        if (_settings.EnableNightAudioMode)
+        {
+            startInfo.ArgumentList.Add("--af=lavfi=[dynaudnorm=f=150:g=15:p=0.9]");
         }
 
         var proc = new Process
@@ -608,7 +619,11 @@ public partial class MainWindow : Window
         }
 
         EmbeddedPlayerOverlay.Visibility = Visibility.Collapsed;
+        EmbeddedPlayerTopBar.Visibility = Visibility.Visible;
+        EpisodesButton.Visibility = Visibility.Collapsed;
         NextEpisodeButton.Visibility = Visibility.Collapsed;
+        _embeddedPlaylist = null;
+        _embeddedPlaylistIndex = 0;
 
         if (shuttingDown)
         {
@@ -639,14 +654,138 @@ public partial class MainWindow : Window
         await SendEmbeddedMpvCommandAsync("{\"command\":[\"seek\",10,\"relative\"]}");
     }
 
-    private async void CycleAudioButton_Click(object sender, RoutedEventArgs e)
+    private async void SkipIntroButton_Click(object sender, RoutedEventArgs e)
     {
-        await SendEmbeddedMpvCommandAsync("{\"command\":[\"cycle\",\"audio\"]}");
+        await SendEmbeddedMpvCommandAsync("{\"command\":[\"seek\",85,\"relative\"]}");
     }
 
-    private async void CycleSubButton_Click(object sender, RoutedEventArgs e)
+    private async void AudioTrackButton_Click(object sender, RoutedEventArgs e)
     {
-        await SendEmbeddedMpvCommandAsync("{\"command\":[\"cycle\",\"sub\"]}");
+        var pipe = _embeddedMpvPipeName;
+        if (string.IsNullOrWhiteSpace(pipe))
+        {
+            return;
+        }
+
+        var tracks = await PlayerLauncher.QueryMpvTracksAsync(pipe, "audio");
+        if (tracks.Count == 0)
+        {
+            await SendEmbeddedMpvCommandAsync("{\"command\":[\"cycle\",\"audio\"]}");
+            return;
+        }
+
+        var menu = new ContextMenu();
+        foreach (var track in tracks)
+        {
+            var item = new MenuItem
+            {
+                Header = track.DisplayName,
+                IsCheckable = true,
+                IsChecked = track.IsSelected
+            };
+            var trackId = track.Id;
+            item.Click += async (_, _) =>
+                await SendEmbeddedMpvCommandAsync($"{{\"command\":[\"set_property\",\"aid\",{trackId}]}}");
+            menu.Items.Add(item);
+        }
+
+        menu.PlacementTarget = AudioTrackButton;
+        menu.IsOpen = true;
+    }
+
+    private async void SubTrackButton_Click(object sender, RoutedEventArgs e)
+    {
+        var pipe = _embeddedMpvPipeName;
+        if (string.IsNullOrWhiteSpace(pipe))
+        {
+            return;
+        }
+
+        var tracks = await PlayerLauncher.QueryMpvTracksAsync(pipe, "sub");
+        if (tracks.Count == 0)
+        {
+            await SendEmbeddedMpvCommandAsync("{\"command\":[\"cycle\",\"sub\"]}");
+            return;
+        }
+
+        var menu = new ContextMenu();
+        var offItem = new MenuItem
+        {
+            Header = "Выключить субтитры",
+            IsCheckable = true,
+            IsChecked = tracks.All(t => !t.IsSelected)
+        };
+        offItem.Click += async (_, _) =>
+            await SendEmbeddedMpvCommandAsync("{\"command\":[\"set_property\",\"sid\",\"no\"]}");
+        menu.Items.Add(offItem);
+        menu.Items.Add(new Separator());
+
+        foreach (var track in tracks)
+        {
+            var item = new MenuItem
+            {
+                Header = track.DisplayName,
+                IsCheckable = true,
+                IsChecked = track.IsSelected
+            };
+            var trackId = track.Id;
+            item.Click += async (_, _) =>
+                await SendEmbeddedMpvCommandAsync($"{{\"command\":[\"set_property\",\"sid\",{trackId}]}}");
+            menu.Items.Add(item);
+        }
+
+        menu.PlacementTarget = SubTrackButton;
+        menu.IsOpen = true;
+    }
+
+    private async void NightAudioButton_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.EnableNightAudioMode = !_settings.EnableNightAudioMode;
+        NightAudioButton.Content = _settings.EnableNightAudioMode ? "Ночной ✓" : "Ночной";
+        await _settingsStore.SaveAsync(_settings);
+        var cmd = _settings.EnableNightAudioMode
+            ? "{\"command\":[\"set_property\",\"af\",\"lavfi=[dynaudnorm=f=150:g=15:p=0.9]\"]}"
+            : "{\"command\":[\"set_property\",\"af\",\"\"]}";
+        await SendEmbeddedMpvCommandAsync(cmd);
+    }
+
+    private void EpisodesButton_Click(object sender, RoutedEventArgs e)
+    {
+        var list = _embeddedPlaylist;
+        if (list is not { Count: > 1 })
+        {
+            return;
+        }
+
+        var menu = new ContextMenu();
+        for (var i = 0; i < list.Count; i++)
+        {
+            var ep = list[i];
+            var idx = i;
+            var item = new MenuItem
+            {
+                Header = $"{i + 1}. {ep.Title}",
+                IsCheckable = true,
+                IsChecked = i == _embeddedPlaylistIndex
+            };
+            item.Click += async (_, _) =>
+            {
+                _embeddedPlaylistIndex = idx;
+                EmbeddedPlayerTitle.Text = ep.Title;
+                await SendEmbeddedMpvCommandAsync($"{{\"command\":[\"playlist-play-index\",{idx}]}}");
+            };
+            menu.Items.Add(item);
+        }
+
+        menu.PlacementTarget = EpisodesButton;
+        menu.IsOpen = true;
+    }
+
+    private void TogglePlayerBarButton_Click(object sender, RoutedEventArgs e)
+    {
+        EmbeddedPlayerTopBar.Visibility = EmbeddedPlayerTopBar.Visibility == Visibility.Visible
+            ? Visibility.Collapsed
+            : Visibility.Visible;
     }
 
     private async void CycleSpeedButton_Click(object sender, RoutedEventArgs e)
@@ -800,7 +939,17 @@ public partial class MainWindow : Window
                 EmbeddedPlayerOverlay.Visibility == Visibility.Visible &&
                 update.DurationSeconds > 0)
             {
-                EmbeddedPlayerTimeText.Text = $"{FormatClock(update.TimeSeconds)} / {FormatClock(update.DurationSeconds)}";
+                var clockText = $"{FormatClock(update.TimeSeconds)} / {FormatClock(update.DurationSeconds)}";
+                EmbeddedPlayerTimeText.Text = clockText;
+                var pipe = _embeddedMpvPipeName;
+                if (!string.IsNullOrWhiteSpace(pipe))
+                {
+                    var bufSec = await PlayerLauncher.QueryMpvBufferSecondsAsync(pipe);
+                    if (bufSec is > 0.5 && EmbeddedPlayerOverlay.Visibility == Visibility.Visible)
+                    {
+                        EmbeddedPlayerTimeText.Text = $"{clockText} • Буфер {(int)bufSec.Value}с";
+                    }
+                }
             }
 
         if (update.Ended)
@@ -1218,6 +1367,58 @@ public partial class MainWindow : Window
                 e.Handled = true;
             }
             // Do not exit fullscreen on Esc: let Lampa handle Back navigation inside fullscreen.
+        }
+        else if (EmbeddedPlayerOverlay.Visibility == Visibility.Visible)
+        {
+            switch (e.Key)
+            {
+                case Key.Space:
+                    _ = SendEmbeddedMpvCommandAsync("{\"command\":[\"cycle\",\"pause\"]}");
+                    e.Handled = true;
+                    break;
+                case Key.Left:
+                    _ = SendEmbeddedMpvCommandAsync("{\"command\":[\"seek\",-10,\"relative\"]}");
+                    e.Handled = true;
+                    break;
+                case Key.Right:
+                    _ = SendEmbeddedMpvCommandAsync("{\"command\":[\"seek\",10,\"relative\"]}");
+                    e.Handled = true;
+                    break;
+                case Key.Up:
+                    _ = SendEmbeddedMpvCommandAsync("{\"command\":[\"add\",\"volume\",5]}");
+                    e.Handled = true;
+                    break;
+                case Key.Down:
+                    _ = SendEmbeddedMpvCommandAsync("{\"command\":[\"add\",\"volume\",-5]}");
+                    e.Handled = true;
+                    break;
+                case Key.M:
+                    _ = SendEmbeddedMpvCommandAsync("{\"command\":[\"cycle\",\"mute\"]}");
+                    e.Handled = true;
+                    break;
+                case Key.A:
+                    _ = SendEmbeddedMpvCommandAsync("{\"command\":[\"cycle\",\"audio\"]}");
+                    e.Handled = true;
+                    break;
+                case Key.S:
+                    _ = SendEmbeddedMpvCommandAsync("{\"command\":[\"cycle\",\"sub\"]}");
+                    e.Handled = true;
+                    break;
+                case Key.I:
+                    _ = SendEmbeddedMpvCommandAsync("{\"command\":[\"seek\",85,\"relative\"]}");
+                    e.Handled = true;
+                    break;
+                case Key.N:
+                    _ = SendEmbeddedMpvCommandAsync("{\"command\":[\"playlist-next\"]}");
+                    e.Handled = true;
+                    break;
+                case Key.H:
+                    EmbeddedPlayerTopBar.Visibility = EmbeddedPlayerTopBar.Visibility == Visibility.Visible
+                        ? Visibility.Collapsed
+                        : Visibility.Visible;
+                    e.Handled = true;
+                    break;
+            }
         }
     }
 
