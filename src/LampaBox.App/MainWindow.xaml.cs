@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -29,7 +30,9 @@ public partial class MainWindow : Window
     private readonly PlayerLauncher _playerLauncher;
     private readonly ILogger<MainWindow> _logger;
     private readonly DispatcherTimer _statsTimer;
+    private readonly DispatcherTimer _playerHudHoverTimer;
     private readonly GamepadNavigator _gamepadNavigator;
+    private bool _hudRevealArmed;
 
     private AppSettings _settings;
     private System.Windows.Forms.NotifyIcon? _trayIcon;
@@ -92,6 +95,9 @@ public partial class MainWindow : Window
 
         _statsTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _statsTimer.Tick += StatsTimer_Tick;
+
+        _playerHudHoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+        _playerHudHoverTimer.Tick += PlayerHudHoverTimer_Tick;
 
         _gamepadNavigator = new GamepadNavigator(this)
         {
@@ -543,11 +549,10 @@ public partial class MainWindow : Window
         _embeddedPlaylistIndex = request.PlaylistIndex;
         EmbeddedPlayerTitle.Text = request.Title;
         EmbeddedPlayerTimeText.Text = "Буферизация...";
-        EmbeddedPlayerTopBar.Visibility = Visibility.Visible;
+        SetEmbeddedPlayerBarVisible(true);
         NightAudioButton.Content = _settings.EnableNightAudioMode ? "Ночной ✓" : "Ночной";
         var hasPlaylist = request.Playlist is { Count: > 1 };
-        EpisodesButton.Visibility = hasPlaylist ? Visibility.Visible : Visibility.Collapsed;
-        NextEpisodeButton.Visibility = hasPlaylist ? Visibility.Visible : Visibility.Collapsed;
+        EpisodesGroupBorder.Visibility = hasPlaylist ? Visibility.Visible : Visibility.Collapsed;
         EmbeddedPlayerOverlay.Visibility = Visibility.Visible;
         EmbeddedPlayerOverlay.UpdateLayout();
 
@@ -665,9 +670,8 @@ public partial class MainWindow : Window
         }
 
         EmbeddedPlayerOverlay.Visibility = Visibility.Collapsed;
-        EmbeddedPlayerTopBar.Visibility = Visibility.Visible;
-        EpisodesButton.Visibility = Visibility.Collapsed;
-        NextEpisodeButton.Visibility = Visibility.Collapsed;
+        SetEmbeddedPlayerBarVisible(true);
+        EpisodesGroupBorder.Visibility = Visibility.Collapsed;
         _embeddedPlaylist = null;
         _embeddedPlaylistIndex = 0;
 
@@ -829,10 +833,79 @@ public partial class MainWindow : Window
 
     private void TogglePlayerBarButton_Click(object sender, RoutedEventArgs e)
     {
-        EmbeddedPlayerTopBar.Visibility = EmbeddedPlayerTopBar.Visibility == Visibility.Visible
-            ? Visibility.Collapsed
-            : Visibility.Visible;
+        SetEmbeddedPlayerBarVisible(EmbeddedPlayerTopBar.Visibility != Visibility.Visible);
     }
+
+    private void SetEmbeddedPlayerBarVisible(bool visible)
+    {
+        EmbeddedPlayerTopBar.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        if (visible || EmbeddedPlayerOverlay.Visibility != Visibility.Visible)
+        {
+            _playerHudHoverTimer.Stop();
+            _hudRevealArmed = false;
+            return;
+        }
+
+        _hudRevealArmed = !TryGetOverlayCursorPosition(out var pt) || pt.Y > 72;
+        _playerHudHoverTimer.Start();
+    }
+
+    private void PlayerHudHoverTimer_Tick(object? sender, EventArgs e)
+    {
+        if (EmbeddedPlayerOverlay.Visibility != Visibility.Visible ||
+            EmbeddedPlayerTopBar.Visibility == Visibility.Visible)
+        {
+            _playerHudHoverTimer.Stop();
+            return;
+        }
+
+        if (!IsVisible || WindowState == WindowState.Minimized || !TryGetOverlayCursorPosition(out var pt))
+        {
+            return;
+        }
+
+        if (pt.Y > 72)
+        {
+            _hudRevealArmed = true;
+            return;
+        }
+
+        if (_hudRevealArmed &&
+            pt.X >= 0 && pt.X <= EmbeddedPlayerOverlay.ActualWidth &&
+            pt.Y >= 0 && pt.Y <= 44)
+        {
+            SetEmbeddedPlayerBarVisible(true);
+        }
+    }
+
+    private bool TryGetOverlayCursorPosition(out System.Windows.Point localPoint)
+    {
+        localPoint = default;
+        if (!OperatingSystem.IsWindows() || !GetCursorPos(out var screenPt))
+        {
+            return false;
+        }
+
+        try
+        {
+            localPoint = EmbeddedPlayerOverlay.PointFromScreen(new System.Windows.Point(screenPt.X, screenPt.Y));
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out NativePoint lpPoint);
 
     private async void CycleSpeedButton_Click(object sender, RoutedEventArgs e)
     {
@@ -1535,9 +1608,7 @@ public partial class MainWindow : Window
                     e.Handled = true;
                     break;
                 case Key.H:
-                    EmbeddedPlayerTopBar.Visibility = EmbeddedPlayerTopBar.Visibility == Visibility.Visible
-                        ? Visibility.Collapsed
-                        : Visibility.Visible;
+                    SetEmbeddedPlayerBarVisible(EmbeddedPlayerTopBar.Visibility != Visibility.Visible);
                     e.Handled = true;
                     break;
             }
@@ -1651,6 +1722,7 @@ public partial class MainWindow : Window
         }
 
         _statsTimer.Stop();
+        _playerHudHoverTimer.Stop();
         _gamepadNavigator.Dispose();
         StopEmbeddedMpv(shuttingDown: true);
         PowerManager.SetKeepAwake(false);

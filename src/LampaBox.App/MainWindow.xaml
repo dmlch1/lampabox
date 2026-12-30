@@ -302,123 +302,129 @@
 
                 <Border x:Name="EmbeddedPlayerTopBar"
                         Grid.Row="0"
-                        Background="#0D1119"
-                        BorderBrush="{StaticResource BorderSubtle}"
+                        Background="#E80B101A"
+                        BorderBrush="#242E42"
                         BorderThickness="0,0,0,1"
-                        Padding="12,6">
+                        Padding="14,8">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
-                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
                             <TextBlock x:Name="EmbeddedPlayerTitle"
                                        Text="Воспроизведение"
-                                       FontSize="13"
+                                       FontSize="13.5"
                                        FontWeight="SemiBold"
+                                       Foreground="{StaticResource TextPrimary}"
                                        VerticalAlignment="Center"
                                        TextTrimming="CharacterEllipsis"
-                                       MaxWidth="320" />
-                            <Border Background="#151D2B"
-                                    BorderBrush="#253248"
+                                       MaxWidth="300" />
+                            <Border Background="#182235"
+                                    BorderBrush="#2B3954"
                                     BorderThickness="1"
-                                    CornerRadius="5"
-                                    Padding="8,2"
+                                    CornerRadius="10"
+                                    Padding="10,3"
                                     Margin="10,0,0,0"
                                     VerticalAlignment="Center">
                                 <TextBlock x:Name="EmbeddedPlayerTimeText"
                                            Text="Буферизация..."
-                                           FontSize="11"
-                                           Foreground="{StaticResource TextSecondary}" />
+                                           FontSize="11.5"
+                                           FontWeight="Medium"
+                                           Foreground="#9BB0D1" />
                             </Border>
                         </StackPanel>
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button Content="⏯"
-                                    Click="PlayPauseButton_Click"
-                                    Style="{StaticResource ToolbarButtonStyle}"
-                                    ToolTip="Пауза / Воспроизведение (Пробел)"
-                                    Padding="8,4"
-                                    Margin="0,0,4,0" />
-                            <Button Content="-10с"
-                                    Click="SeekBackButton_Click"
-                                    Style="{StaticResource ToolbarButtonStyle}"
-                                    ToolTip="Назад на 10 секунд (←)"
-                                    Padding="7,4"
-                                    Margin="0,0,4,0" />
-                            <Button Content="+10с"
-                                    Click="SeekForwardButton_Click"
-                                    Style="{StaticResource ToolbarButtonStyle}"
-                                    ToolTip="Вперёд на 10 секунд (→)"
-                                    Padding="7,4"
-                                    Margin="0,0,4,0" />
-                            <Button Content="+85с"
-                                    Click="SkipIntroButton_Click"
-                                    Style="{StaticResource ToolbarButtonStyle}"
-                                    ToolTip="Пропустить заставку (+85с, клавиша I)"
-                                    Padding="7,4"
-                                    Margin="0,0,6,0" />
-                            <Button x:Name="AudioTrackButton"
-                                    Content="Озвучка ▾"
-                                    Click="AudioTrackButton_Click"
-                                    Style="{StaticResource ToolbarButtonStyle}"
-                                    ToolTip="Выбрать аудиодорожку (A — следующая)"
-                                    Padding="8,4"
-                                    Margin="0,0,4,0" />
-                            <Button x:Name="SubTrackButton"
-                                    Content="Субтитры ▾"
-                                    Click="SubTrackButton_Click"
-                                    Style="{StaticResource ToolbarButtonStyle}"
-                                    ToolTip="Выбрать субтитры (S — следующие)"
-                                    Padding="8,4"
-                                    Margin="0,0,4,0" />
-                            <Button x:Name="NightAudioButton"
-                                    Content="Ночной"
-                                    Click="NightAudioButton_Click"
-                                    Style="{StaticResource ToolbarButtonStyle}"
-                                    ToolTip="Выравнивание громкости (тихие диалоги / громкие эффекты)"
-                                    Padding="8,4"
-                                    Margin="0,0,4,0" />
-                            <Button x:Name="SpeedButton"
-                                    Content="1.0x"
-                                    Click="CycleSpeedButton_Click"
-                                    Style="{StaticResource ToolbarButtonStyle}"
-                                    ToolTip="Скорость воспроизведения"
-                                    Padding="7,4"
-                                    Margin="0,0,6,0" />
-                            <Button x:Name="EpisodesButton"
-                                    Content="Серии ▾"
-                                    Click="EpisodesButton_Click"
-                                    Style="{StaticResource ToolbarButtonStyle}"
-                                    Visibility="Collapsed"
-                                    ToolTip="Список серий"
-                                    Padding="8,4"
-                                    Margin="0,0,4,0" />
-                            <Button x:Name="NextEpisodeButton"
-                                    Content="След."
-                                    Click="NextEpisodeButton_Click"
-                                    Style="{StaticResource ToolbarButtonStyle}"
-                                    Visibility="Collapsed"
-                                    ToolTip="Следующая серия (N)"
-                                    Padding="8,4"
-                                    Margin="0,0,4,0" />
-                            <Button Content="▴"
-                                    Click="TogglePlayerBarButton_Click"
-                                    Style="{StaticResource ToolbarButtonStyle}"
-                                    ToolTip="Скрыть/показать панель плеера (H)"
-                                    Padding="7,4"
-                                    Margin="0,0,4,0" />
-                            <Button Content="F11"
-                                    Click="FullscreenButton_Click"
-                                    Style="{StaticResource ToolbarButtonStyle}"
-                                    ToolTip="Во весь экран (F11 / Alt+Enter)"
-                                    Padding="7,4"
-                                    Margin="0,0,4,0" />
-                            <Button Content="Назад (Esc)"
+                            <Border Background="#141C2B" BorderBrush="#232E44" BorderThickness="1" CornerRadius="10" Padding="3" Margin="0,0,8,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="↺ 10с"
+                                            Click="SeekBackButton_Click"
+                                            Style="{StaticResource PlayerPillButtonStyle}"
+                                            ToolTip="Назад на 10 секунд (←)" />
+                                    <Button Content="▶ / ❚❚"
+                                            Click="PlayPauseButton_Click"
+                                            Style="{StaticResource PlayerPillButtonStyle}"
+                                            FontWeight="SemiBold"
+                                            ToolTip="Пауза / Воспроизведение (Пробел)" />
+                                    <Button Content="10с ↻"
+                                            Click="SeekForwardButton_Click"
+                                            Style="{StaticResource PlayerPillButtonStyle}"
+                                            ToolTip="Вперёд на 10 секунд (→)" />
+                                    <Button Content="+85с"
+                                            Click="SkipIntroButton_Click"
+                                            Style="{StaticResource PlayerPillButtonStyle}"
+                                            Foreground="#60A5FA"
+                                            ToolTip="Пропустить заставку (+85с, клавиша I)" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="#141C2B" BorderBrush="#232E44" BorderThickness="1" CornerRadius="10" Padding="3" Margin="0,0,8,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="AudioTrackButton"
+                                            Content="Озвучка ▾"
+                                            Click="AudioTrackButton_Click"
+                                            Style="{StaticResource PlayerPillButtonStyle}"
+                                            ToolTip="Выбрать аудиодорожку (A — следующая)" />
+                                    <Button x:Name="SubTrackButton"
+                                            Content="Субтитры ▾"
+                                            Click="SubTrackButton_Click"
+                                            Style="{StaticResource PlayerPillButtonStyle}"
+                                            ToolTip="Выбрать субтитры (S — следующие)" />
+                                    <Button x:Name="NightAudioButton"
+                                            Content="Ночной"
+                                            Click="NightAudioButton_Click"
+                                            Style="{StaticResource PlayerPillButtonStyle}"
+                                            ToolTip="Выравнивание громкости (тихие диалоги / громкие эффекты)" />
+                                    <Button x:Name="SpeedButton"
+                                            Content="1.0x"
+                                            Click="CycleSpeedButton_Click"
+                                            Style="{StaticResource PlayerPillButtonStyle}"
+                                            ToolTip="Скорость воспроизведения" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border x:Name="EpisodesGroupBorder"
+                                    Background="#141C2B"
+                                    BorderBrush="#232E44"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="3"
+                                    Margin="0,0,8,0"
+                                    Visibility="Collapsed">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="EpisodesButton"
+                                            Content="Серии ▾"
+                                            Click="EpisodesButton_Click"
+                                            Style="{StaticResource PlayerPillButtonStyle}"
+                                            ToolTip="Список серий" />
+                                    <Button x:Name="NextEpisodeButton"
+                                            Content="След. ▸"
+                                            Click="NextEpisodeButton_Click"
+                                            Style="{StaticResource PlayerPillButtonStyle}"
+                                            ToolTip="Следующая серия (N)" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="#141C2B" BorderBrush="#232E44" BorderThickness="1" CornerRadius="10" Padding="3" Margin="0,0,8,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="Скрыть ▴"
+                                            Click="TogglePlayerBarButton_Click"
+                                            Style="{StaticResource PlayerPillButtonStyle}"
+                                            ToolTip="Скрыть панель (вернуть: мышь вверх или H)" />
+                                    <Button Content="Экран"
+                                            Click="FullscreenButton_Click"
+                                            Style="{StaticResource PlayerPillButtonStyle}"
+                                            ToolTip="Во весь экран (F11 / Alt+Enter)" />
+                                </StackPanel>
+                            </Border>
+
+                            <Button Content="✕ Назад"
                                     Click="CloseEmbeddedPlayerButton_Click"
                                     Style="{StaticResource PrimaryButtonStyle}"
-                                    Padding="10,4" />
+                                    Padding="12,6"
+                                    ToolTip="Закрыть плеер (Esc)" />
                         </StackPanel>
                     </Grid>
                 </Border>
